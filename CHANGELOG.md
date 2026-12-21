@@ -6,6 +6,9 @@ Settings > About shows it for each slot.
 
 ## Unreleased (fork valinet/nbt-android-auto)
 
+- Android Auto with the car's GPS: the heading is read as CarPlay's is, checked against the way driven, and no longer
+  sent as degrees (up to 105 degrees off); one `AA_GPS` log line says how the car counts it, never a heading: host, not
+  driven on this version.
 - Wireless CarPlay on an NBT with software of 2012 (NBT_C12341I): its Bluetooth refuses the empty field the iPhone's
   service was registered with (`ERROR_INVALID_PARAM`); the car's own iAP UUID goes in there then (found by alexwafer,
   discussion 238). Newer software as before: car (alexwafer's, 2026-12-24).
