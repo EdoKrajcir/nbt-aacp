@@ -33,6 +33,8 @@ class FoundryBuild(suite.Build):
         rest = [a.removeprefix("-Wc,") for a in args[2:] if a != "-lang-c++"]
         if any(a.endswith(("nbt_iapgate.c", "nbt_keygen.c")) for a in rest):
             flags += ["-include", str(HERE/"include/qnx_x86.h")]
+        if any(a.endswith("aa_loader.c") for a in rest):
+            flags += ["-fno-builtin"]   # clang makes memcmp of strncmp; the loader imports only LOADER_IMPORTS
         if any("lwip" in a for a in rest):
             flags += ["-Diovec=iovec"]
         if "-c" in rest:
