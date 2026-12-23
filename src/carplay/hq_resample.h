@@ -30,7 +30,7 @@
 #include <pthread.h>
 #include <stdlib.h>
 #include <string.h>
-#if defined(__QNXNTO__)
+#if defined(__QNXNTO__) && !defined(HQRS_NO_SIMD)
 #include <sys/syspage.h>
 #endif
 
