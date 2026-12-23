@@ -21,6 +21,7 @@ int main()
     base.lostMs = 100000;
     base.now = 100150;
     base.driverLeftMs = -100000;
+    base.infoMs = 0;
     CallCover c = base;
     check(callCovers(c), "iDrive's call screen: the picture stays");
     c.callUp = c.overAa = false;
@@ -51,6 +52,38 @@ int main()
     check(callCovers(c), "covered until the limit");
     c.now++;
     check(!callCovers(c), "our page not back by the limit: iDrive's page shows");
+
+    // MINI F56, NBT_I14472A: focus lost 528.893, call info 528.912, picture off 529.045, connection 529.196
+    CallCover mini = base;
+    mini.callNow = mini.callUp = mini.overAa = false;
+    mini.lostMs = 528893;
+    c = mini; c.now = 528900;
+    check(!callCovers(c), "MINI: only the focus is lost, nothing known yet");
+    c.infoMs = c.now = 528912;
+    check(callCovers(c), "MINI: the call info changed: the picture stays before the connection is there");
+    check(!callKnown(c), "... but our page is not asked for yet");
+    c.now = 529045;
+    check(callCovers(c), "MINI: still there where the picture went off");
+    c.now = 529196; c.callNow = true;
+    check(callCovers(c) && callKnown(c), "MINI: the connection: a call");
+    c.now = 529300; c.callUp = c.overAa = true;
+    check(callCovers(c) && callKnown(c), "MINI: ... and over Android Auto");
+    c = mini; c.infoMs = c.lostMs - 200; c.now = c.lostMs;
+    check(callCovers(c), "the call info changed just before the focus was lost");
+    c.infoMs = c.lostMs - kCallInfoMs - 1;
+    check(!callCovers(c), "an older change does not count");
+    c = mini; c.infoMs = c.lostMs + 19; c.now = c.lostMs + kCallInfoMs - 1;
+    check(callCovers(c), "the connection is awaited until the limit");
+    c.now++;
+    check(!callCovers(c), "no connection by then: iDrive's page shows");
+    c = mini; c.infoMs = c.now = c.lostMs + 5000;
+    check(!callCovers(c), "a change while iDrive has been on screen for long: iDrive stays");
+    c = mini; c.infoMs = c.now = c.lostMs + 19; c.leaveKey = true;
+    check(!callCovers(c), "the driver's key with a change: iDrive");
+    c.leaveKey = false; c.callUp = true;
+    check(!callCovers(c), "a change in a call the driver has in iDrive: iDrive");
+    c = mini; c.infoMs = c.now = c.lostMs + 19; c.android = false;
+    check(!callCovers(c), "a change with CarPlay: as before");
 
     printf("\n%d/%d checks passed\n", g_checks - g_fail, g_checks);
     return g_fail ? 1 : 0;
