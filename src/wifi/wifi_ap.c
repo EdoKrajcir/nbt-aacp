@@ -314,7 +314,9 @@ static void send_data(struct ap* ap, const unsigned char* da, const unsigned cha
     memcpy(f + 4, a1, 6);
     memcpy(f + 10, ap->cfg.bssid, 6);
     memcpy(f + 16, sa, 6);
-    f[22] = f[23] = 0;
+    /* rtw88 sends this number (rtwn's chip counts by itself): the same in every frame, a phone takes one sent again for a
+     * duplicate and drops it */
+    put16le(f + 22, (s->seq++ & 0xfffu) << 4);
     if (f[0] == 0x88) {
         f[24] = 0;   /* TID 0, normal ack */
         f[25] = 0;

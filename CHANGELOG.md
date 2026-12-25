@@ -24,6 +24,8 @@ Settings > About shows it for each slot.
   the car's RAM disk driver at about 3 % of the CPU in every car's dump. It reads it only when something in it has changed
   now, still within 20 ms. On that driver in the emulator: the driver 60 % less, the program 50 % less: host.
 - Save logs: `overview.txt` lists the CPU time of every thread.
+- RTL8812BU sticks: every data frame to the phone had sequence number 0, so by the standard a phone drops one that had to be
+  sent again as a duplicate. They are counted now (from Metsavend's #308): host.
 
 ## 2026.12.25.154
 
