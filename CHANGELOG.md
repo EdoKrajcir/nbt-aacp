@@ -31,6 +31,10 @@ Settings > About shows it for each slot.
   it gave up (found in tofandao-stack's log, PR 304): host.
 - RTL8812BU sticks: every data frame to the phone had sequence number 0, so by the standard a phone drops one that had to be
   sent again as a duplicate. They are counted now (from Metsavend's #308): host.
+- Android Auto with the car's GPS: the heading is read as CarPlay's is, checked against the way driven, and no longer
+  sent as degrees (up to 105 degrees off); one `AA_GPS` log line says how the car counts it, never a heading: car (F10,
+  original NBT, NBT_O16255A, a Samsung phone on the cable, 2026-12-25: right on the phone's map while guiding, by eye, no
+  log read; reversing and a car that counts another way not driven; zikson, #291).
 
 ## 2026.12.25.154
 
