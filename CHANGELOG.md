@@ -4,6 +4,11 @@ Versions are named after the build date of the installer payload. Since 2026-12-
 GitHub build's name (`2026.12.07.17-b345a1ff`: UTC date, run number, commit) with `+CLEAN` or `+DIRTY`; iDrive's
 Settings > About shows it for each slot.
 
+## Next release
+
+- Uninstall deleted `/var/opt/sys/srm.cfg` even when it wasn't ours. HU Tool's opens SSH on port 31, so that was gone at the
+  next start. Only a `srm.cfg` that names our guard is deleted now (found by buzzer, discussion 294): host.
+
 ## 2026.12.25.154
 
 The build before the last three changes (fc1b5bbd) was driven in an F10 for 24 minutes on wireless CarPlay without a fault.
