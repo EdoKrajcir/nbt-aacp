@@ -135,7 +135,8 @@ slower. Setting it up, and what to do when it doesn't connect: **[docs/WIRELESS.
 > restarts, or loss of camera, parking assistance and other functions. Read the
 > [disclaimer](#disclaimer-and-limitation-of-liability) and the [known limitations](#known-limitations) first.
 
-**Pick your way.** Both end up the same.
+**Pick your way.** Both end up the same. The newest builds are marked **Pre-release** on the
+[Releases](../../releases) page: more fixes, tried in fewer cars.
 
 | | [USB stick](#with-a-usb-stick) | [Network cable (SSH)](#over-the-network-cable-ssh) |
 |---|:---:|:---:|
