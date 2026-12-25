@@ -23,12 +23,13 @@ iPhone --Wi-Fi 5 GHz (WPA2)--> stick --USB--> nbt_wifi --socket (Ethernet frames
 
 ## What it needs
 
-**The Wi-Fi stick.** QNX 6.5 has no driver for any, so `nbt_wifi` brings its own. It takes these four USB IDs and no
+**The Wi-Fi stick.** QNX 6.5 has no driver for any, so `nbt_wifi` brings its own. It takes these five USB IDs and no
 other (`WUSB_IDS` in `nbt_wifi.c`):
 
 | USB ID | Stick | Chip | Driver | In a car |
 | --- | --- | --- | --- | --- |
 | 2357:011e | TP-Link Archer T2U Nano AC600 | RTL8821AU | the RTL8821AU part of FreeBSD's rtwn(4), ported (`src/wifi/rtwn/`), 20 MHz | CarPlay, F30 |
+| 2357:0120 | TP-Link Archer T2U Plus | RTL8821AU | the same (FreeBSD and Linux list it beside the T2U Nano) | CarPlay, F32 (channel 36) |
 | 2357:012d | TP-Link Archer T3U AC1300 | RTL8812BU | Linux's rtw88 (GPL-2.0 OR BSD-3-Clause), 40 MHz, two streams | CarPlay, F10 (2026-12-18, 2026-12-22) |
 | 2357:012e | TP-Link Archer T3U Nano | RTL8812BU | the same | CarPlay, X5 F15 |
 | 2c4e:010a | Mercusys MA30N AC1300 Nano | RTL8812BU | the same | Android Auto, F11 |
@@ -189,7 +190,7 @@ native_service decides every second from what is plugged in, without a reboot:
 | --- | --- |
 | an iPhone (CarPlay mode) or an Android phone | wired, as before; the local wireless programs are stopped |
 | the bridge board 1d6b:0104 | board wireless, as before; the local wireless programs are stopped |
-| a stick (one of the four above), nothing above | local wireless |
+| a stick (one of the five above), nothing above | local wireless |
 | none of these (10 s after one was unplugged), and the head unit has its own Wi-Fi module | local wireless over that module |
 | none | waiting |
 
@@ -336,6 +337,8 @@ On a PC (WSL / Linux, gcc; the build lines are in the files' headers):
   RSN refused.
 - `src/wifi/test_wifi_usb_host.c` (12 checks): `wifi_usb.c` against a pretend USB stack: 20000 transfers, each once and in
   order, the next read always with the stack before one is looked at; errors, refusals, the end with a read under way.
+- `src/android_auto/test_usb_sticks_host.c`: native_service knows every stick of `WUSB_IDS` (the access point never
+  starts for one it does not know).
 - `src/wifi/rtw88/test_kcompat_host.c`: `kcompat.h` against the kernel's definitions where rtw88 depends on their
   exact result: `bcd2bin` of the low byte (its Tx power by rate table), `bool` as `_Bool`, and
   `read_poll_timeout_atomic` making as many reads as the kernel's (it counts the delays, not the time a USB read
