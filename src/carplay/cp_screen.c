@@ -10,7 +10,7 @@
  * --dump FILE keeps a copy of what goes into the FIFO (plays with ffplay).
  * A still screen gets no frames (car 2026-11-23: gaps of several seconds; only opcode 2, an empty message, every
  * second), and nbt_decoder hides its window after decoder.stale ms (5000) without a picture: each of those messages
- * goes on to it as CP_ALIVE (nbt_sn_readback.h), which keeps the last picture. Until 2026-12-19 a key frame was asked
+ * goes on to it as CP_ALIVE (nbt_picture_stale.h), which keeps the last picture. Until 2026-12-19 a key frame was asked
  * for after 2 s without a frame (wireless; 3 s wired) and again each 0.9 s until it came, and the window blinked off
  * whenever the answer took over 5 s (car 2026-12-19: 6 times in 7 minutes, up to 11 s). For
  * nbt_decoder's speed sign reader (decoder.screennav, the Waze arrows, and decoder.speedlimit) with the car's hardware
