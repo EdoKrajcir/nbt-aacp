@@ -23,12 +23,13 @@ iPhone --Wi-Fi 5 GHz (WPA2)--> stick --USB--> nbt_wifi --socket (Ethernet frames
 
 ## What it needs
 
-**The Wi-Fi stick.** QNX 6.5 has no driver for any, so `nbt_wifi` brings its own. It takes these five USB IDs and no
+**The Wi-Fi stick.** QNX 6.5 has no driver for any, so `nbt_wifi` brings its own. It takes these six USB IDs and no
 other (`WUSB_IDS` in `nbt_wifi.c`):
 
 | USB ID | Stick | Chip | Driver | In a car |
 | --- | --- | --- | --- | --- |
 | 2357:011e | TP-Link Archer T2U Nano AC600 | RTL8821AU | the RTL8821AU part of FreeBSD's rtwn(4), ported (`src/wifi/rtwn/`), 20 MHz | CarPlay, F30 |
+| 2357:011f | TP-Link Archer T2U v3 | RTL8821AU | the same as the T2U Nano | CarPlay, F32 |
 | 2357:0120 | TP-Link Archer T2U Plus | RTL8821AU | the same (FreeBSD and Linux list it beside the T2U Nano) | CarPlay, F32 (channel 36) |
 | 2357:012d | TP-Link Archer T3U AC1300 | RTL8812BU | Linux's rtw88 (GPL-2.0 OR BSD-3-Clause), 40 MHz, two streams | CarPlay, F10 (2026-12-18, 2026-12-22) |
 | 2357:012e | TP-Link Archer T3U Nano | RTL8812BU | the same | CarPlay, X5 F15 |

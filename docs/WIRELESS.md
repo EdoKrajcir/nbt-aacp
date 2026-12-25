@@ -5,7 +5,7 @@
 CarPlay and Android Auto without a cable, over Wi-Fi made in the car. This page is the guide: what to buy, how to set it
 up, what to do when it doesn't connect. How it works inside is in [WIRELESS-LOCAL-WIFI.md](WIRELESS-LOCAL-WIFI.md).
 
-**In short:** buy one of the [five adapters that work](#what-to-buy), plug it into the car's USB port, pair the phone over
+**In short:** buy one of the [six adapters that work](#what-to-buy), plug it into the car's USB port, pair the phone over
 Bluetooth, tick it in Settings > Connections > Wireless.
 
 - [What to buy](#what-to-buy): the adapters that work, and those that don't
@@ -26,17 +26,17 @@ The plug-in brings its own driver for them and knows them by their USB ID, not b
 | **TP-Link Archer T3U Nano** (AC1300) | `2357:012e` | RTL8812BU | up to 300 Mbit/s | CarPlay: F15, F25 |
 | **Mercusys MA30N** (AC1300 Nano) | `2c4e:010a` | RTL8812BU | up to 300 Mbit/s | Android Auto: F11, F34 |
 | **TP-Link Archer T2U Nano** (AC600) | `2357:011e` | RTL8821AU | up to 72 Mbit/s | CarPlay: F10, F11, F30, F31. Android Auto: F10, F11 |
+| **TP-Link Archer T2U v3** (AC600) | `2357:011f` | RTL8821AU | up to 72 Mbit/s | CarPlay: F32 |
 | **TP-Link Archer T2U Plus** (AC600) | `2357:0120` | RTL8821AU | up to 72 Mbit/s | CarPlay: F32 |
 
 - **Which one?** Buying new, take one of the first three: more speed in reserve. The picture and sound need about 5 Mbit/s, so
   the T2U Nano is enough too, and most people here use it. A Nano hardly sticks out of the port.
-- All five are for CarPlay and Android Auto alike, on 5 GHz.
+- All six are for CarPlay and Android Auto alike, on 5 GHz.
 
 ### ❌ These don't
 
 | Adapter | USB ID | Why |
 |---|---|---|
-| TP-Link Archer **T2U v3** | `2357:011f` | Not recognised yet. One owner runs it with the ID added by hand ([#242](https://github.com/valinet/nbt-aacp/pull/242)) |
 | TP-Link Archer **T2U**, **T3U Plus** and others with a similar name | others | Not recognised, even when the chip is the same |
 | TP-Link **TX10UB Nano** | | RTL8851BU: no driver |
 | TP-Link **Archer T600UB Nano** | | RTL8821CU: no driver |

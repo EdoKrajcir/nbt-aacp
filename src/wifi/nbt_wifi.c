@@ -52,6 +52,7 @@
 
 const struct wusb_id WUSB_IDS[] = {
     {0x2357, 0x011e, "RTL8821AU", 0},   /* TP-Link Archer T2U Nano (FreeBSD rtwn: RTL8821AU) */
+    {0x2357, 0x011f, "RTL8821AU", 0},   /* TP-Link Archer T2U v3 */
     {0x2357, 0x0120, "RTL8821AU", 0},   /* TP-Link Archer T2U Plus (FreeBSD rtwn: RTL8821AU) */
     {0x2357, 0x012d, "RTL8812BU", 1},   /* TP-Link Archer T3U (Linux rtw88: rtw8822bu) */
     {0x2357, 0x012e, "RTL8812BU", 1},   /* TP-Link Archer T3U Nano */
