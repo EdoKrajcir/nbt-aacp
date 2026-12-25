@@ -26,6 +26,12 @@ Settings > About shows it for each slot.
 - Save logs: `overview.txt` lists the CPU time of every thread.
 - Trip data and the call / favourites lists in the cluster: we asked and sent to MOST address 0101 only, and in two F25s
   the cluster is at 0102. The address is taken from the cluster's own messages now (found by T3GGS, discussion 287): host.
+  T3GGS put 0102 into the program by hand and has both lists: car (X3 F25).
+- 6WA clusters: the plug-in finds out by itself which one it is (right half or all the way across), whether the guidance shows
+  on the HUD, and the cluster's address where it isn't 0101. The option files aren't needed for that any more and still work;
+  `cluster-f15-hud-off` and `guidance-active-off` keep it from doing so. The speed limit and the alert on the full 6WA are left
+  of the arrow now, a right turn's stem went through them (logisk, #304): car (X3 F25 and F10, the full 6WA, 2026-12-25); the
+  sign's new place and the right half 6WA not driven.
 - Wireless CarPlay with an iPhone that keeps talking over Bluetooth: 60 s after the start the arrow left the cluster for up to
   5 s, and iDrive's recent calls, favourites and song were wiped, because the link over Wi-Fi it never used cleared them when
   it gave up (found in tofandao-stack's log, PR 304): host.
