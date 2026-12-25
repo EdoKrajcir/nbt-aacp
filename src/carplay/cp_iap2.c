@@ -1592,7 +1592,7 @@ int iap2_run(const struct iap2_io* io, const struct iap2_carplay* cp, int mode)
     static const unsigned char marker[6] = {0xff, 0x55, 0x02, 0x00, 0xee, 0x10};
     struct link* l = (struct link*)calloc(1, sizeof(struct link));
     const long long t0 = ms_now();
-    int r;
+    int r, unused = 0;
     if (!l)
         return -1;
     l->io = io;
@@ -1659,6 +1659,7 @@ int iap2_run(const struct iap2_io* io, const struct iap2_carplay* cp, int mode)
         }
         if (!l->identified && now - t0 > 60000) {
             say("%s: no identification within 60 s", l->name);
+            unused = mode == IAP2_TUNNEL;   /* the iPhone stays on Bluetooth: what that link wrote stays */
             break;
         }
         if (l->refused && now - l->refused_at >= 1000) {   /* bt_phone: ticked in the menu meanwhile */
@@ -1717,7 +1718,7 @@ int iap2_run(const struct iap2_io* io, const struct iap2_carplay* cp, int mode)
     say("%s: over (identification %s, authentication %s, %d CarPlay start(s))", l->name,
         l->identified ? "accepted" : "not accepted", l->authenticated ? "succeeded" : "not succeeded",
         l->carplay_sent);
-    if (mode != IAP2_BLUETOOTH) {
+    if (mode != IAP2_BLUETOOTH && !unused) {
         flag_clear("/fs/ram3/nbt-aa-media");
         unlink(NAV_STATE);
         g_rg.active = 0;

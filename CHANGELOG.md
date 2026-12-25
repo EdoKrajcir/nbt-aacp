@@ -26,6 +26,9 @@ Settings > About shows it for each slot.
 - Save logs: `overview.txt` lists the CPU time of every thread.
 - Trip data and the call / favourites lists in the cluster: we asked and sent to MOST address 0101 only, and in an F25 and an
   F26 the cluster is at 0102. The address is taken from the cluster's own messages now (found by T3GGS, discussion 287): host.
+- Wireless CarPlay with an iPhone that keeps talking over Bluetooth: 60 s after the start the arrow left the cluster for up to
+  5 s, and iDrive's recent calls, favourites and song were wiped, because the link over Wi-Fi it never used cleared them when
+  it gave up (found in tofandao-stack's log, PR 304): host.
 - RTL8812BU sticks: every data frame to the phone had sequence number 0, so by the standard a phone drops one that had to be
   sent again as a duplicate. They are counted now (from Metsavend's #308): host.
 
