@@ -20,6 +20,11 @@ Settings > About shows it for each slot.
   dark till the next start now; lights off while driving counts after 2 s (found by KrIsKa7a, JayJay3071/nbt-android-auto
   #262): host.
 
+- Less CPU, phone or not: the controller program read the whole of `/fs/ram3` 50 times a second for its flag files, which kept
+  the car's RAM disk driver at about 3 % of the CPU in every car's dump. It reads it only when something in it has changed
+  now, still within 20 ms. On that driver in the emulator: the driver 60 % less, the program 50 % less: host.
+- Save logs: `overview.txt` lists the CPU time of every thread.
+
 ## 2026.12.25.154
 
 The build before the last three changes (fc1b5bbd) was driven in an F10 for 24 minutes on wireless CarPlay without a fault.
