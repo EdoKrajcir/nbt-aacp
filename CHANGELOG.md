@@ -8,6 +8,9 @@ Settings > About shows it for each slot.
 
 - Uninstall deleted `/var/opt/sys/srm.cfg` even when it wasn't ours. HU Tool's opens SSH on port 31, so that was gone at the
   next start. Only a `srm.cfg` that names our guard is deleted now (found by buzzer, discussion 294): host.
+- CarPlay call, Bluetooth off: a turn of the steering wheel's roller while it rang put iDrive's music list over Accept / Reject,
+  and it stayed. On some cars we never heard of iDrive's own lists, because its device number there is below the ones we asked
+  (201E). They are asked too now (found by bartekbilin, discussion 40): host.
 
 ## 2026.12.25.154
 
