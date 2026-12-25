@@ -24,6 +24,8 @@ Settings > About shows it for each slot.
   the car's RAM disk driver at about 3 % of the CPU in every car's dump. It reads it only when something in it has changed
   now, still within 20 ms. On that driver in the emulator: the driver 60 % less, the program 50 % less: host.
 - Save logs: `overview.txt` lists the CPU time of every thread.
+- Trip data and the call / favourites lists in the cluster: we asked and sent to MOST address 0101 only, and in an F25 and an
+  F26 the cluster is at 0102. The address is taken from the cluster's own messages now (found by T3GGS, discussion 287): host.
 - RTL8812BU sticks: every data frame to the phone had sequence number 0, so by the standard a phone drops one that had to be
   sent again as a duplicate. They are counted now (from Metsavend's #308): host.
 
