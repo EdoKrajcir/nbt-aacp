@@ -477,9 +477,11 @@ static void checkStream(const host::Setup& s, const std::string& path, bool shap
 
 // area 0x15 of a 6WA: how often it was asked, which layout's distance field was written, and the stream from "guidance
 // again" on (a layout found late must draw what one found at the start draws)
-struct Area15 { int asked, plainDist, colourDist, plainAfterColour, wrongAt; std::string tail; };
+// badges: the sign's and the alert's points of the colour layout (without the shape files nothing else is drawn there),
+// left and right: how far they reach
+struct Area15 { int asked, plainDist, colourDist, plainAfterColour, wrongAt, badges, left, right; std::string tail; };
 static Area15 area15(const std::string& path) {
-    Area15 r; r.asked = r.plainDist = r.colourDist = r.plainAfterColour = r.wrongAt = 0;
+    Area15 r; r.asked = r.plainDist = r.colourDist = r.plainAfterColour = r.wrongAt = r.badges = r.right = 0; r.left = 999;
     FILE* f = fopen(path.c_str(), "r");
     if (!f) return r;
     char* line = 0; size_t cap = 0; bool tail = false;
@@ -489,6 +491,15 @@ static Area15 area15(const std::string& path) {
         if (q15) ++r.asked;
         if (!strncmp(line, "210 ", 4) && strstr(line, "82/00: 00 03 ")) { ++r.plainDist; if (r.colourDist) ++r.plainAfterColour; }
         if (!strncmp(line, "210 ", 4) && strstr(line, "82/00: 00 10 ")) ++r.colourDist;
+        const char* poly = !strncmp(line, "21D ", 4) ? strstr(line, "82/00: 00 0") : 0;
+        if (poly && (poly[11] == '4' || poly[11] == '5')) {
+            std::vector<unsigned> d;
+            for (char* p = (char*)poly + 7; *p; ) { char* e; const unsigned long v = strtoul(p, &e, 16); if (e == p) break; d.push_back((unsigned)v); p = e; }
+            for (size_t i = 6; i + 3 < d.size(); i += 4) {
+                const int x = (int)(d[i] << 8 | d[i + 1]);
+                ++r.badges; r.left = std::min(r.left, x); r.right = std::max(r.right, x);
+            }
+        }
         // asked together with it while the function list is not known
         const bool qList = !strncmp(line, "000 op1", 7) && strstr(line, "82/00:");
         if (tail && strstr(line, " 0101 82/")) ++r.wrongAt;          // of interest for a cluster at 0102
@@ -566,6 +577,10 @@ int main(int argc, char** argv) {
         }
     check("a plain 6WA: area 0x15 asked once", found["6wa"].asked == 1 && !found["6wa"].colourDist);
     check("the layout found at the start: asked once", found["6wa-f15-found"].asked == 1 && !found["6wa-f15-found"].plainDist);
+    const Area15& column = found["6wa-f15-found"];
+    check("the colour layout's sign and alert: between BMW's bar (x 14) and its arrows (x 48)",
+          column.badges > 100 && column.left > 14 && column.right < 48);
+    if (column.left <= 14 || column.right >= 48) printf("     x %d..%d, %d points\n", column.left, column.right, column.badges);
     const Area15& later = found["6wa-f15-later"];
     check("found later: asked until the answer, not after it", later.asked == 10);
     check("found later: the plain layout first, then the colour one alone", later.plainDist > 0 && later.colourDist > 0 && !later.plainAfterColour);
