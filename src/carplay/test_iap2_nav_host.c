@@ -11,7 +11,8 @@
  * and lane pictures count up over the whole route, past the slots there are (issue 249, BugTan: no arrows from 64 on).
  * A manoeuvre named before it came shows no arrow, then at once its own; a route's end forgets its manoeuvres; a message
  * without a type takes nothing away; a whole route sent ahead fits (issue 249, BugTan's five cases). The tunnel an iPhone
- * leaves unused ends after 60 s without taking the Bluetooth link's arrow along (PR 304, tofandao-stack).
+ * leaves unused ends after 60 s without taking the Bluetooth link's arrow along (PR 304, tofandao-stack); that link's
+ * own end takes it then.
  */
 #define NAV_STATE "/tmp/nbt-tests/iap2_nav.state"
 #include "cp_iap2.c"
@@ -160,6 +161,18 @@ static int silent_read(void* ctx, unsigned char* b, unsigned n, unsigned ms)
     return *(int*)ctx;
 }
 
+/* the link over Bluetooth: beside it such a tunnel for 60 s, then its own end */
+static int bluetooth_read(void* ctx, unsigned char* b, unsigned n, unsigned ms)
+{
+    static const struct iap2_carplay cp;
+    int ret = 0;
+    const struct iap2_io io = {silent_write, silent_read, &ret};
+    (void)ctx; (void)b; (void)n; (void)ms;
+    iap2_run(&io, &cp, IAP2_TUNNEL);
+    expect("the unused tunnel over after 60 s, Bluetooth goes on", "road", "R1");
+    return -1;
+}
+
 int main(void)
 {
     static const int far[] = {63, 64, 65, 200, 65535};
@@ -302,11 +315,14 @@ int main(void)
     expect("130 ahead, then 129", "road2", "R129");
     {
         static const struct iap2_carplay cp;
-        int ret = 0;
-        const struct iap2_io io = {silent_write, silent_read, &ret};
-        iap2_run(&io, &cp, IAP2_TUNNEL);
-        expect("the unused tunnel over after 60 s", "road", "R1");
-        ret = -1;
+        int ret = -1;
+        const struct iap2_io io = {silent_write, silent_read, &ret}, bluetooth = {silent_write, bluetooth_read, 0};
+        iap2_run(&bluetooth, &cp, IAP2_BLUETOOTH);
+        expect("the link over Bluetooth over, it was the only one", "road", "");
+        g_road = "Again";
+        turn(6, 1, -90, NONE);
+        guide(6, 7, 6);
+        expect("the next session", "road", "Again");
         iap2_run(&io, &cp, IAP2_TUNNEL);
         expect("the session over", "road", "");
     }

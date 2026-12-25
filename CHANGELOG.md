@@ -24,8 +24,8 @@ Settings > About shows it for each slot.
   the car's RAM disk driver at about 3 % of the CPU in every car's dump. It reads it only when something in it has changed
   now, still within 20 ms. On that driver in the emulator: the driver 60 % less, the program 50 % less: host.
 - Save logs: `overview.txt` lists the CPU time of every thread.
-- Trip data and the call / favourites lists in the cluster: we asked and sent to MOST address 0101 only, and in an F25 and an
-  F26 the cluster is at 0102. The address is taken from the cluster's own messages now (found by T3GGS, discussion 287): host.
+- Trip data and the call / favourites lists in the cluster: we asked and sent to MOST address 0101 only, and in two F25s
+  the cluster is at 0102. The address is taken from the cluster's own messages now (found by T3GGS, discussion 287): host.
 - Wireless CarPlay with an iPhone that keeps talking over Bluetooth: 60 s after the start the arrow left the cluster for up to
   5 s, and iDrive's recent calls, favourites and song were wiped, because the link over Wi-Fi it never used cleared them when
   it gave up (found in tofandao-stack's log, PR 304): host.

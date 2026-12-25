@@ -1587,6 +1587,8 @@ static void link_in(struct link* l)
     }
 }
 
+static volatile int g_bluetooth;   /* its link: 1 = running, 2 = and the only one, the tunnel was not used */
+
 int iap2_run(const struct iap2_io* io, const struct iap2_carplay* cp, int mode)
 {
     static const unsigned char marker[6] = {0xff, 0x55, 0x02, 0x00, 0xee, 0x10};
@@ -1609,6 +1611,8 @@ int iap2_run(const struct iap2_io* io, const struct iap2_carplay* cp, int mode)
         free(l);
         return -1;
     }
+    if (mode == IAP2_BLUETOOTH)
+        g_bluetooth = 1;
     while (!g_stop && !l->failed && !usb_gone()) {
         unsigned char b[16384];
         const int n = io->read(io->ctx, b, sizeof(b), (unsigned)location_wait(&l->loc, 300));
@@ -1659,7 +1663,8 @@ int iap2_run(const struct iap2_io* io, const struct iap2_carplay* cp, int mode)
         }
         if (!l->identified && now - t0 > 60000) {
             say("%s: no identification within 60 s", l->name);
-            unused = mode == IAP2_TUNNEL;   /* the iPhone stays on Bluetooth: what that link wrote stays */
+            if (mode == IAP2_TUNNEL && g_bluetooth)
+                g_bluetooth = unused = 2;   /* the iPhone stays there: what that link wrote stays until its own end */
             break;
         }
         if (l->refused && now - l->refused_at >= 1000) {   /* bt_phone: ticked in the menu meanwhile */
@@ -1718,7 +1723,7 @@ int iap2_run(const struct iap2_io* io, const struct iap2_carplay* cp, int mode)
     say("%s: over (identification %s, authentication %s, %d CarPlay start(s))", l->name,
         l->identified ? "accepted" : "not accepted", l->authenticated ? "succeeded" : "not succeeded",
         l->carplay_sent);
-    if (mode != IAP2_BLUETOOTH && !unused) {
+    if (mode == IAP2_BLUETOOTH ? g_bluetooth == 2 : !unused) {
         flag_clear("/fs/ram3/nbt-aa-media");
         unlink(NAV_STATE);
         g_rg.active = 0;
@@ -1731,6 +1736,8 @@ int iap2_run(const struct iap2_io* io, const struct iap2_carplay* cp, int mode)
         memset(&g_fav, 0, sizeof(g_fav));
         g_np.written[0] = 0;
     }
+    if (mode == IAP2_BLUETOOTH)
+        g_bluetooth = 0;
     /* a phone refused on the car's Bluetooth: no CarPlay coming, start again */
     r = (l->authenticated && !l->start_timed_out && !(l->refused && mode == IAP2_BLUETOOTH)) ? 0 : -1;
     while (l->queued)
