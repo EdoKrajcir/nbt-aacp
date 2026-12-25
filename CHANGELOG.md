@@ -33,6 +33,9 @@ seen in a car, "host" that it was only tested on a PC or in the emulator.
 
 ### Phone and Wi-Fi
 
+- **Android Auto on a still screen stays.** TEL's phone list went after 5 s and left iDrive's empty page: the phone sends no
+  new picture while nothing moves, and we took that for a phone that is gone (discussion 316): host (the cause
+  seen in a car's log, F36, NBT_L15184A).
 - **RTL8812BU sticks: every data packet to the phone is numbered now.** They all had number 0, so a phone may take one that is
   sent again for a duplicate and drop it (from Metsavend's #308): host.
 - **Android Auto with the car's GPS: the map points the right way.** The heading was up to 105 degrees off. It is read as
