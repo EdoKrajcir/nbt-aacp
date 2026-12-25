@@ -59,6 +59,8 @@ static int g_iap_opens, g_link_stays;          /* the iPhone's link opens (handl
 static volatile int g_closed, g_early;         /* handle 8 closed; a deregister came before that */
 static volatile int g_out, g_renewals, g_iap_out;   /* AAW is out; out and in again; NBTIAP taken out while running */
 static int g_coded, g_bad_list;                /* BTAS_IAP coded; a device list that cannot be read */
+static int g_2012;                             /* NBT_C12341I: a register with an empty uuidReg is refused */
+static volatile int g_own_uuid;                /* registers of the iPhone's service with the car's own UUID */
 static volatile int g_wicome_fd = -1, g_phone_fd = -1, g_lists, g_iap_asked, g_aa_accepted, g_aa_let_go;
 static char g_iap_call_text[256], g_aa_call_text[256];
 /* WICOME's two tables, [0] the iPhone's service, [1] Android Auto's: the names (a register of one that is there:
@@ -88,12 +90,15 @@ static void* wicome(void* arg)
         else if (strstr(m, "BSS_GAP_SppUuidRegister")) {
             const int k = strstr(m, "'AAW'") != NULL;
             g_got_register = 1;
+            g_own_uuid += strstr(m, "uuidReg='00000000-deca-fade-deca-deafdecacaff' uuidCon='" IAP_UUID "'") != NULL;
             if (k && g_out) {
                 g_out = 0;
                 ++g_renewals;
             }
             if (g_quiet_register)
                 what = NULL;
+            else if (g_2012 && strstr(m, "uuidReg=''"))
+                what = "BSS_GAP_SppUuidRegister error=BSS_GAP_ERROR_INVALID_PARAM ;";
             else if (g_busy)
                 what = "BSS_GAP_SppUuidRegister error=BSS_GAP_ERROR_BUSY ;";
             else if ((g_coded && !k) || g_name[k])
@@ -284,6 +289,16 @@ static int runs(const struct wl_up* up)
     phone_asks("02:1A:2B:3C:4D:5F");
     ok &= check(until(&g_aa_accepted, 1, 1000) && g_aa_accepted == 1 && strstr(g_aa_call_text, "address='02:1A:2B:3C:4D:5F'") &&
                 !access(AA_BT_PHONE_FILE, F_OK), "Android: accepted while nbt_carplay waits, native_service told");
+    {
+        char text[64] = "";
+        FILE* pf = fopen(AA_BT_PHONE_FILE, "r");
+        if (pf) {
+            if (!fread(text, 1, sizeof(text) - 1, pf))
+                text[0] = '\0';
+            fclose(pf);
+        }
+        ok &= check(!strcmp(text, "1\n021a2b3c4d5f\n"), "Android: native_service told whose phone, as its tick's file has it");
+    }
     unlink(NBT_BT_WAIT);   /* native_service ended nbt_carplay */
     aa_bt_update(up);      /* the access point comes only now */
     n = g_phone_fd >= 0 ? read(g_phone_fd, b, sizeof(b)) : -1;
@@ -364,7 +379,28 @@ static int runs(const struct wl_up* up)
         ok &= n ? check(!g_got_dereg && t < 4500, "stop: a link that does not close: the services stay, in time")
                 : check(g_closed && g_got_dereg && !g_early && t < 2000, "stop: the link closed, then the services");
     }
-    g_iap_opens = g_link_stays = 0;
+    g_link_stays = 0;
+
+    /* BugTan's car 2026-12-25: the iPhone unticked while nbt_carplay has its channel, another phone still ticked */
+    g_closed = 0;
+    begin(up, 0, 0);
+    touch(NBT_BT_WAIT);
+    until(&g_iap_asked, 1, 8000);
+    touch(IAP_DEV_PATH);
+    unlink(NBT_BT_WAIT);
+    until(&g_closed, 1, 1000);
+    ok &= check(g_iap_handle == 8 && !g_closed, "iPhone: its link stays while it is ticked");
+    unlink(AA_BT_TICK_DIR "/021a2b3c4d5f.on");
+    ok &= check(until(&g_closed, 1, 2000), "iPhone: unticked: its link is closed");
+    unlink(IAP_DEV_PATH);
+    n = g_iap_asked;
+    touch(NBT_BT_WAIT);
+    until(&g_iap_asked, 99, 5000);
+    ok &= check(g_iap_asked == n, "iPhone: not asked again");
+    touch(AA_BT_TICK_DIR "/021a2b3c4d5f.on");
+    ok &= check(until(&g_iap_asked, n + 1, 8000), "iPhone: asked once it is ticked again");
+    finish();
+    g_iap_opens = 0;
 
     /* the port table lost iAP's UUID while its name stayed: a register alone says "there already".
      * AAW connects directly on incoming SERVICE_REQUEST (deregistering AAW while a request is pending fails on real WICOME). */
@@ -391,6 +427,15 @@ static int runs(const struct wl_up* up)
     until(&g_lists, 1, 1000);
     ok &= check(!g_lists && !g_iap_asked && g_iap_ours == 2, "BTAS_IAP coded: left to the car");
     finish();
+    ok &= check(!g_own_uuid, "iPhone: the car's own UUID only where the empty field is refused");
+
+    g_2012 = 1;
+    begin(up, 0, 0);
+    touch(NBT_BT_WAIT);
+    ok &= check(until(&g_iap_asked, 1, 8000) && g_iap_ours == 1 && g_own_uuid >= 2 && !g_crashes && !g_stale,
+                "NBT of 2012: registered with the car's own UUID, then the iPhone asked");
+    finish();
+    g_2012 = 0;
     unlink(NBT_BT_WAIT);
     unlink(AA_BT_PHONE_FILE);
     return ok;

@@ -103,8 +103,10 @@ bool Client::send(const Msg& msg) {
     std::vector<uint8_t> body = buildMessage(m);
     p.insert(p.end(), body.begin(), body.end());
     while (p.size() % 4) p.push_back(0);
-    printf("[MOST] TX %04X->%04X %02X/%02X fkt=%03X op=%X tx=%u var=%u/%u tag=%u len=%u\n", m.src, m.dst, m.fblock, m.inst,
-           m.fkt, m.opType, m.txType, m.varTag, m.varVal, m.hdrTag, (unsigned)m.data.size());
+    // not the cluster's drawing commands (82): thousands an hour while guiding, 98 % of nbt-cluster.log (car 2026-12-23)
+    if (m.fblock != 0x82 || rawLog_)
+        printf("[MOST] TX %04X->%04X %02X/%02X fkt=%03X op=%X tx=%u var=%u/%u tag=%u len=%u\n", m.src, m.dst, m.fblock, m.inst,
+               m.fkt, m.opType, m.txType, m.varTag, m.varVal, m.hdrTag, (unsigned)m.data.size());
     return dsi_.sendRequest(kReqProcessMessage, p);
 }
 
@@ -131,12 +133,13 @@ bool Client::start(const char* clientName) {
     dsi_.setDetachCallback(&Client::detachedTramp);
     // NBT-Project change: the original NBT registers the server as MOSTSubSystemIntel.DSYSMOSTServer (stock processes run
     // with --mapMOSTSubSystem.DSYSMOSTServer=MOSTSubSystemIntel.DSYSMOSTServer) and HmiMain3D's own proxy opens it with
-    // version 4.4 (push 4; push 4 before the DSYSMOSTServer client init at 0x8f79105). Overrides: NBT_MOST_ROLE,
-    // NBT_MOST_MAJOR, NBT_MOST_MINOR.
+    // version 4.4 (push 4; push 4 before the DSYSMOSTServer client init at 0x8f79105). We ask for 4.3, what early software
+    // has (F31 02/2013, JayJay3071/nbt-android-auto#203: 4.4 never attached): BMW's servicebroker gives a client any server
+    // of the same major whose minor is not below the asked one. Overrides: NBT_MOST_ROLE, NBT_MOST_MAJOR, NBT_MOST_MINOR.
     const char* role = getenv("NBT_MOST_ROLE");
     if (!role || !*role) role = "MOSTSubSystemIntel";
     int major = getenv("NBT_MOST_MAJOR") ? atoi(getenv("NBT_MOST_MAJOR")) : 4;
-    int minor = getenv("NBT_MOST_MINOR") ? atoi(getenv("NBT_MOST_MINOR")) : 4;
+    int minor = getenv("NBT_MOST_MINOR") ? atoi(getenv("NBT_MOST_MINOR")) : 3;
     printf("[MOST] opening %s.%s %d.%d\n", role, kServerInterface, major, minor);
     if (!dsi_.open(kServerInterface, role, major, minor)) {
         printf("[MOST] DSI open FAILED: no MOST messages for any consumer\n");

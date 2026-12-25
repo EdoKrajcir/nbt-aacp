@@ -90,6 +90,7 @@
 
 #define RT_DIR "/var/opt/hmi/data/rw/NbtAndroidAutoRT"
 #define HIDDEN_FILE "/fs/ram3/nbt-aa-hidden"
+#define NO_REVERSE_VIEW "/fs/ram3/nbt-aa-no-reverse-view"   /* the plugin: coded without a camera and a parking display */
 #define BEHIND_FILE "/fs/ram3/nbt-aa-behind"   /* the plugin's behind(): the picture behind iDrive's window */
 #define STATE_FILE "/fs/ram3/nbt-aa-state"
 #define LAYER_VIDEO 1052
@@ -611,7 +612,7 @@ static void car_present_surface(const struct picture* p, int repeat)
                                                                 params);
     nv_unlock(nvl);
     const long long dt = now_us() - t0;
-    if (r < 0)
+    if (r < 0 && !g_stat.present_errors)   /* the first in 5 s, stats_maybe counts them */
         say("video: VideoRenderFrame failed 0x%08x (picture %lu, surface %p)", r, p->number, p->surface);
     if (r < 0 && g_sub_live)
         g_sub_failed = 1;
@@ -657,7 +658,8 @@ static void car_present(const struct picture* p, int repeat)
     nv_unlock(nvl);
     const long long dt = now_us() - t0;
     if (r < 0) {
-        say("video: VideoFrame failed 0x%08x after %lld ms (picture %lu)", r, dt / 1000, p->number);
+        if (!g_stat.present_errors)
+            say("video: VideoFrame failed 0x%08x after %lld ms (picture %lu)", r, dt / 1000, p->number);
         pthread_mutex_lock(&g_box.lock);
         ++g_stat.present_errors;
         pthread_mutex_unlock(&g_box.lock);
@@ -670,7 +672,7 @@ static void car_present(const struct picture* p, int repeat)
     nvl = nv_lock();
     r = ((nv_render_fn)nv_method(g_car.nv, NV_RENDER))(g_car.nv, g_car.buffers[g_turn++ % BUFFERS], g_car.stream, params);
     nv_unlock(nvl);
-    if (r < 0)
+    if (r < 0 && !g_stat.present_errors)
         say("video: VideoRenderFrame failed 0x%08x (picture %lu)", r, p->number);
     if (r < 0 && g_sub_live)
         g_sub_failed = 1;
@@ -3553,10 +3555,16 @@ static void display_sync(void)
     pthread_mutex_unlock(&g_box.lock);
 }
 
+/* behind iDrive's window its popup moves at the pace of our hand-overs: the window server composes a frame at each (WalServer
+ * 0x8055b34) and waits for the display, 60 a second. So an even beat just below that, the phone's pictures on it: pictures
+ * plus repeats were 62 a second, the queue full, a hand-over blocked up to 77 ms and the popup jerked (car 2026-12-23) */
+enum { BEHIND_BEAT_MS = 17 };
+
 static void* display_thread(void* arg)
 {
     (void)arg;
     int have = 0;
+    long long due = 0;   /* the beat's next hand-over (now_ms) */
     long long notice_last = 0;   /* the last present for the notice alone (now_ms) */
     /* the notice alone over iDrive: presents and their time per 5 s, logged (no session: no stats line then) */
     long long notice_since = 0, notice_us = 0, notice_max_us = 0;
@@ -3583,14 +3591,16 @@ static void* display_thread(void* arg)
                 continue;
             }
             g_box.paused = 0;
-            if (g_box.fresh || repeat)
-                break;
             const int phone = g_win.shown == 1;
+            const int beat = phone && g_win.behind && g_opt.repeat_ms > BEHIND_BEAT_MS;
+            const long long left = due - now_ms();
+            if (repeat || (g_box.fresh && (!beat || left <= 0)))
+                break;
             if (g_notice_started && have && !phone && g_boot_prime > 0) {
                 repeat = 1;
                 break;
             }
-            if (!have || (phone ? g_opt.repeat_ms <= 0 : !g_notice_started || !g_notice_window)) {
+            if ((!have && !g_box.fresh) || (phone ? g_opt.repeat_ms <= 0 : !g_notice_started || !g_notice_window)) {
                 pthread_cond_wait(&g_box.posted, &g_box.lock);
                 continue;
             }
@@ -3601,9 +3611,7 @@ static void* display_thread(void* arg)
             /* on the clock g_box.posted waits on (main()): the car sets its calendar clock while it runs, and a
              * wait against that one ends far too early or, after a step back, that much too late: no repeats then,
              * and the car fades a window that gets no picture */
-            /* behind iDrive's window: the window server draws at our stream's pace (WalServer 0x8055b34), so iDrive's
-             * popup over a still phone screen would move at 20 frames a second */
-            const long wait_ms = !phone ? NOTICE_REPEAT_MS : g_win.behind && g_opt.repeat_ms > 16 ? 16 : g_opt.repeat_ms;
+            const long wait_ms = !phone ? NOTICE_REPEAT_MS : !beat ? g_opt.repeat_ms : left > 0 ? (long)left : 0;
             struct timespec until;
             clock_gettime(g_wait_clock, &until);
             until.tv_nsec += wait_ms % 1000 * 1000000;
@@ -3634,6 +3642,8 @@ static void* display_thread(void* arg)
         }
         const int show = g_box.showing;
         pthread_mutex_unlock(&g_box.lock);
+        const long long at = now_ms();
+        due = (at >= due && at - due < BEHIND_BEAT_MS ? due : at) + BEHIND_BEAT_MS;
         if (g_win.shown == 1) {
             car_present(&g_box.pic[show], repeat);
             if (g_notice_started)
@@ -3765,7 +3775,7 @@ static int camera_coming(long long now)
         /* the plugin empties the file before writing: no number keeps the last value */
         const int g = car_value(GEAR_FILE), p = car_value(PDC_FILE);
         if (g >= 0) {
-            if (g == GEAR_REVERSE && gear != GEAR_REVERSE)
+            if (g == GEAR_REVERSE && gear != GEAR_REVERSE && access(NO_REVERSE_VIEW, F_OK) != 0)
                 reverse_until = now + 1000;
             gear = g;
         }
@@ -3793,7 +3803,7 @@ static void window_policy_locked(void)
     int show = g_win.last_picture && (page || behind) && session_running(now) && !debug_interaction(now) && camera != 2;
     if (!page && !behind)
         g_win.away_at = now;
-    /* a still screen: the phone's keep-alive (CP_ALIVE, CarPlay) counts as its picture once one has come */
+    /* a still screen: the phone's keep-alive (CP_ALIVE) counts as its picture once one has come */
     const long long seen = g_win.last_alive > g_win.last_picture ? g_win.last_alive : g_win.last_picture;
     /* back from the camera: BMW closes its stream a moment after our page is back, and a picture of ours before that
      * close stops the window server (buffer[curr].m_bufLock, the head unit resets; DECODER.md). 3 s at most, for a

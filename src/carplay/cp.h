@@ -109,6 +109,7 @@ int net_recv_all(int s, void* b, int n, int timeout_ms);            /* 0, -1 */
 int net_pending(int s);                                             /* 1 if bytes wait to be read */
 int net_send(int s, const void* b, int n);                          /* 0, -1 */
 void net_send_timeout(int s, int ms);                               /* a send gives up after ms (0: never) */
+int net_resent(int s);                                              /* how often what the other end has not acknowledged went out again */
 void net_shutdown(int s);                                           /* both ways: a recv on it returns 0 */
 int net_udp(unsigned short port, unsigned short* bound);
 int net_recvfrom(int s, void* b, int n, int timeout_ms, struct net_addr* from);
@@ -125,7 +126,7 @@ int net_tcp_connect(const struct net_addr* to, int timeout_ms);       /* socket,
 /* ---- cp_ncm.c: the CDC NCM link (NTB16) and its lwIP interface ---- */
 
 typedef int (*ncm_send_fn)(void* ctx, const unsigned char* block, unsigned n);
-int ncm_start(const unsigned char mac[6], ncm_send_fn send, void* ctx);
+int ncm_start(const unsigned char mac[6], unsigned packet, ncm_send_fn send, void* ctx);
 void ncm_input(const unsigned char* data, unsigned n);   /* bytes from the bulk IN pipe */
 const char* ncm_address(void);                           /* our link-local IPv6 address as text */
 void ncm_counts(unsigned long long* in, unsigned long long* out);   /* frames */
@@ -163,6 +164,7 @@ int iap2_run(const struct iap2_io* io, const struct iap2_carplay* cp, int mode);
                                                     0 = authenticated (and not a phone refused on the car's Bluetooth) */
 /* local wireless, nbt_knob's files: */
 #define BT_WAIT_FLAG "/fs/ram3/nbt-cp-bt-wait"   /* there: it asks the car to connect the last CarPlay phone, if ticked */
+#define SESSION_FLAG "/fs/ram3/nbt-cp-session"   /* the iPhone's session has opened: native_service says "running" */
 /* the Bluetooth address in one parameter of an iPhone's 4e0e, 6 bytes or text (pure, tested on host): 0 and the address
  * in a, -1 = none in it. Whether that phone may have our Wi-Fi: its tick, bt/<addr>.on (cp_iap2.c, bt_phone) */
 int iap2_bt_addr(const unsigned char* v, unsigned n, unsigned char a[6]);

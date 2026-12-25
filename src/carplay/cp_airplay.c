@@ -1140,6 +1140,7 @@ static void pair_verify(struct session* s, const struct request* q, struct respo
         pthread_mutex_lock(&g_m);
         g_cur = s;             /* the current session from now on (see g_cur) */
         pthread_mutex_unlock(&g_m);
+        flag_set(SESSION_FLAG, 0);
         tlv_byte(out, &at, T_STATE, 4);
         say("airplay: pair-verify done: iPhone %s, control connection encrypted from now on", id);
     } else {
@@ -1429,13 +1430,13 @@ void airplay_request_ui(const char* url)
 
 /* Night mode (user 2026-12-06: "Color scheme" in Advanced, color-scheme in the package: "day" / "night"; none =
  * Automatic, by the headlights as for Android Auto: the HMI plugin writes CDS controls.headlights to
- * /fs/ram3/nbt-aa-headlights as '{"headlights":N}', 0 = day). The iPhone is told with the command setNightMode
+ * /fs/ram3/nbt-aa-night (nightPoll) as '{"headlights":N}', 0 = day). The iPhone is told with the command setNightMode
  * {params: {nightMode: bool}} on the event connection, once it is up and whenever the value changes (checked once a
  * second, airplay_night_poll from nbt_carplay's watch thread), as ChairPlay (GPL-3.0, upstream AirPlaySession
  * setNightMode: a pending value sent when the event channel is ready) does; /info declares the automatic UI and map
  * appearance it needs (the display's uiAppearance* / mapAppearance* keys). Not car-tested here. */
 #define COLOR_SCHEME_FILE "/var/opt/hmi/data/rw/NbtAndroidAutoRT/color-scheme"
-#define HEADLIGHTS_FILE "/fs/ram3/nbt-aa-headlights"
+#define HEADLIGHTS_FILE "/fs/ram3/nbt-aa-night"
 static int g_night_told = -1;   /* what the iPhone was told on this event connection; -1 nothing yet */
 
 /* 1 night, 0 day, -1 unknown (Automatic without the headlights' value: the iPhone keeps its own) */
@@ -2348,8 +2349,9 @@ static void* session_thread(void* arg)
         if (r <= 0) {   /* who ended it, and was it waiting on us (car 2026-12-18: ends mid-picture, no reason seen) */
             const char* why = r ? strerror(errno) : "closed by it";
             pthread_mutex_lock(&g_m);
-            say("airplay: the iPhone closed the connection (%s, %lld ms after its last message, %u event messages "
-                "unanswered)", why, ms_now() - heard, s->ev_cseq - s->ev_answered);
+            say("airplay: the iPhone closed the connection (%s, %lld ms after its last message, our last answer sent "
+                "again %d times, %u event messages unanswered)", why, ms_now() - heard, net_resent(s->s),
+                s->ev_cseq - s->ev_answered);
             pthread_mutex_unlock(&g_m);
             break;
         }

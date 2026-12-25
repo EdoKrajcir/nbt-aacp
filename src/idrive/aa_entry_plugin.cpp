@@ -31,6 +31,7 @@
 #include "oe_probe.hpp"
 #include "oe_audio_probe.hpp"
 #include "lum_probe.hpp"
+#include "coding_row.hpp"
 #include "../carplay/nbt_keygen.h"
 #include "../wifi/vin7.h"
 #include "settings.hpp"
@@ -76,6 +77,7 @@ public:
 private:
     uint32_t storage_[4];           // 8 bytes used, extra room is harmless
 };
+struct ImageID { uint32_t id, type; };   // type 0x57: one of iDrive's own pictures (PreinstImageID)
 class PluginApp {
 public:
     PluginApp(IDispatcher&,BasicString<char>,const Bundle&,const Bundle&);
@@ -83,6 +85,7 @@ public:
     void post(Runnable*,unsigned);
     void triggerEvent(unsigned);
     void updateModel(unsigned,const TextID&);
+    void updateModel(unsigned,const ImageID&);   // imageIdModel
     void updateModel(unsigned,int);   // _ZN3bmw9PluginApp11updateModelEji (in this car's libAppFramework.A.so)
     void addHandler(unsigned,unsigned,const ActionDelegate&);
     // _ZN3bmw9PluginApp10addHandlerEjRKNS_8DelegateIbRKNS_6ParcelEvvvEE: an raAction's handler (the command map that
@@ -111,7 +114,8 @@ private:
 // A list's table (libCoreFramework; emulator 2026-12-21): DataTableBase {Map* columns, unsigned n}, one Map per column
 // (0x18 bytes each), keyed by the row, so at(row, col) = columns[col][row]. A cell is a Variant: one pointer to a box
 // with the vtable {~D1, ~D0, type() const, clone() const}; type() says what it holds: 0x22 a BasicString<char>
-// (Latin-1), 0x57 a PreinstImageID {id, 0x57}: one of iDrive's own pictures. The HMI clones the cells; ours are not
+// (Latin-1), 0x25 a BasicString<unsigned short> (UTF-16; both read by the same code, HmiMain3D B13322A 0x8d728b0 and
+// H14163B 0x8e494c0), 0x57 a PreinstImageID {id, 0x57}: one of iDrive's own pictures. The HMI clones the cells; ours are not
 // freed (no ~Map is exported, and whether updateModel() is done with the table when it returns is not known), so a
 // table is only sent when what it shows changed.
 class Variant {
@@ -179,7 +183,9 @@ const unsigned kHoldStatusModel=761, kHoldPadFirst=70;
 // characters lost its start (iDrive shows the end of a label too long for it), 31 did not; 30 leaves room for wide
 // letters.
 const unsigned kStatusLabel=41, kStepLabel=1084, kStepModel1=1086, kStepModel2=1087, kStepWidth=30, kHoldPad=30;
-const unsigned kTuiSeeThrough=49;  // TERMINALUI_VIDEMODEVISIBLE: the page's layer for a video behind iDrive's window (rules_patch.hpp)
+// TERMINALUI_VIDEMODEVISIBLE: the page's layer for a video behind iDrive's window (rules_patch.hpp). The plugin
+// interface's own number, 49 in HmiMain3D B13322A, G14024I and H14163B alike (the case of its log text, 2026-12-23).
+const unsigned kTuiSeeThrough=49;
 const char* const kStepFile="/fs/ram3/nbt-aa-step";
 const unsigned kHoldPadOf[]={2,3,4,5,6,7,8,9,46};
 unsigned holdText(unsigned text) {
@@ -213,7 +219,7 @@ unsigned holdText(unsigned text) {
 //       nbt_remote or ends it; Hide image; software decoding and 30 FPS, after a reboot; Android Auto DPI, a gauge,
 //       kDpi; rounded corners; Favourites first), Reset (44: every setting to its default, no device used),
 //       Reboot (33 / 34), About (52: the slots, Reboot and use slot B / A, 53)
-//   A row with a value is a list of one row, drawn with its value in a box by our rule (rulesLink); its push opens
+//   A row with a value is a list of one row, drawn as two plain columns (no rule of ours); its push opens
 //   the selection page (choiceRowAction), a list of the options (choiceTable, choiceListAction). The device lists are lists with a tick as their first column (deviceTable).
 // Checkboxes are raActions (PluginApp::addHandler(action, delegate)): the plugin flips the flag file and sets the
 // raBoolModel. Flags are read live by their users (native_service before every connection, nbt_knob on every BACK,
@@ -266,18 +272,13 @@ const struct { unsigned state; const char* name; } kPages[]={{65,"connections fo
     {73,"manage usb devices focus"},{71,"wireless devices focus"},{50,"forward buttons focus"},{78,"overlay info focus"}};
 const int kPageCount=sizeof(kPages)/sizeof(kPages[0]);
 const unsigned kUsbPageBit=kPageBit<<7, kForgetPageBit=kPageBit<<8, kBtPageBit=kPageBit<<9, kForwardPageBit=kPageBit<<10, kOverlayPageBit=kPageBit<<6;
-// The ticks of the device lists: iDrive's own checkbox pictures (PreinstImageID; the values of the widget
-// checkablebutton2d in this firmware's /opt/hmi/data/ro/common/view/views.pbvs, emulator 2026-12-21). Not checked on
-// another firmware version: there a row may show another picture or none (its text and its push are not affected).
-const unsigned kTickOn=62743, kTickOff=62740;
-// The mark of a selection page's chosen option: the check mark iDrive's own selection lists show (their widgets'
-// CheckIcon in the same file), and its empty picture for the others.
-const unsigned kMarkOn=58527, kMarkOff=62332;
-// The box around a row's value: its left, middle and right picture (BackgroundDefaultL / M / R of the widget
-// lista1_language2d in the same file). On a firmware with other ids the box looks different or is not there.
-const unsigned kBoxPicture=58024;
-bool g_rulesOurs=false;   // rulesLink(): our rules are in use
-bool g_seeThrough=false;  // and the one of our page is among them: kTuiSeeThrough shows a window behind iDrive's
+// The ticks of the lists: iDrive's own checkbox pictures (PreinstImageID), and the check mark of a selection page's
+// chosen option with its empty picture. rulesLink() reads them from the car's widget file by the widgets' names
+// (rulespatch::tickPictures: checkablebutton2d, selectionlist2d); no number of ours (owner 2026-12-23). 0: none.
+unsigned g_tickOn=0, g_tickOff=0;
+unsigned g_markOn=0, g_markOff=0;
+unsigned g_side[2]={0,0};   // the main page's blue sides, iDrive's own pictures (rulespatch::sidePictures); 0: none
+bool g_seeThrough=false;  // rulesLink(): our page's rule is ours, kTuiSeeThrough shows a window behind iDrive's
 const unsigned kListenButton=828, kPropEnabled=1, kPropVisible=3;
 // OPTION in Android Auto / CarPlay (user 2026-11-28): the hold state's optionComponents (XML), iDrive's own option
 // panel, titled by model 759, with only Settings (829 -> page 40). Car 2026-11-28: a focus event to page 40 on OPTION
@@ -415,13 +416,10 @@ void* provenThread(void*) {
 long now_s() { struct timespec t; clock_gettime(CLOCK_MONOTONIC,&t); return (long)t.tv_sec; }
 bool decoderMode() { return access("/fs/ram3/nbt-aa-native/decoder.mode",F_OK)==0; }   // the picture is nbt_decoder's
 long long now_ms() { struct timespec t; clock_gettime(CLOCK_MONOTONIC,&t); return (long long)t.tv_sec*1000+t.tv_nsec/1000000; }
-// small diagnostic log (car 2026-11-07: after a while MENU no longer left Android Auto); bounded to 64 KB
+// small diagnostic log (car 2026-11-07: after a while MENU no longer left Android Auto); native_service keeps it short (log_limit)
 void plog(const char* what,int a=0) {
     const char* const path="/fs/ram3/nbt-aa-plugin.log";
-    struct stat st;
-    int flags=O_WRONLY|O_CREAT|O_APPEND;
-    if(stat(path,&st)==0&&st.st_size>65536)flags=O_WRONLY|O_CREAT|O_TRUNC;
-    int fd=open(path,flags,0644);
+    int fd=open(path,O_WRONLY|O_CREAT|O_APPEND,0644);
     if(fd<0)return;
     struct timespec t; clock_gettime(CLOCK_MONOTONIC,&t);
     /* snprintf returns the untruncated length: clamp to buffer size and keep the trailing newline */
@@ -436,6 +434,7 @@ void plog(const char* what,int a=0) {
     for(unsigned k=0;k<sizeof kKeep/sizeof kKeep[0];++k){
         if(strncmp(what,kKeep[k],strlen(kKeep[k]))!=0)continue;
         const char* const keep="/var/opt/hmi/data/rw/NbtAndroidAutoRT/lum.log";
+        struct stat st;
         int kf=O_WRONLY|O_CREAT|O_APPEND;
         if(stat(keep,&st)==0&&st.st_size>32768)kf=O_WRONLY|O_CREAT|O_TRUNC;
         const int kfd=open(keep,kf,0644);
@@ -600,7 +599,7 @@ bool onGear(void*,const bmw::BasicString<unsigned short>& v){
 // Night mode (user 2026-11-17: Waze stayed white at night): the core advertises the NIGHT_MODE sensor but nothing fed it,
 // so the phone always got day. NBT-AAD's vehicle.dayNightChangeOver answers '{"error":400}' on this NBT: HmiMain3D's CDS
 // table has no day/night property (car 2026-11-17). controls.headlights ('{"headlights":%d}') is used instead and goes
-// to /fs/ram3/nbt-aa-headlights, read by the session: headlights on = night.
+// to /fs/ram3/nbt-aa-headlights: headlights on = night (for the phones: nightPoll).
 // CDS vehicle.VIN: its last 7 characters for nbt_wifi's access point, named "BMW " and the last 5 of them (vin7.h); the VIN itself is neither kept
 // nor logged
 bool onVin(void*,const bmw::BasicString<unsigned short>& v){
@@ -615,7 +614,6 @@ bool onVin(void*,const bmw::BasicString<unsigned short>& v){
     if(ok&&rename(VIN7_FILE ".tmp",VIN7_FILE)==0){strcpy(last,vin7);plog("vehicle.VIN: its last 7 characters given to nbt_wifi",0);}
     return true;
 }
-bool onHeadlights(void*,const bmw::BasicString<unsigned short>& v){cdsLog("controls.headlights","/fs/ram3/nbt-aa-headlights",v);return true;}
 // the drive mode (Comfort / Sport / Eco Pro): nbt_cluster draws everything again when it changes, as the KOMBI keeps the
 // colour each part had when it was drawn (owner 2026-12-21: orange and white mixed in Sport); not known to come on every NBT
 bool onDriveMode(void*,const bmw::BasicString<unsigned short>& v){cdsLog("driving.mode","/fs/ram3/nbt-aa-drivemode",v);return true;}
@@ -684,12 +682,30 @@ bool onKeyPosition(void*,const bmw::BasicString<unsigned short>& v){
     if(off&&!wasOff){g_keyOffMs=now_ms();switchOffMenu();}
     wasOff=off;
     return true;}
+// The phones' day / night: the headlights', but "off" has to stand for 2 s with the ignition on. The ignition takes the
+// lights with it, 0.1 s before or after its own keyPosition, and at night the phone turned white with the driver still in
+// the car (JayJay3071/nbt-android-auto#262, car 2026-12-18); at the next start they came on up to 1.2 s after it. nbt_cluster
+// reads the lights themselves: it draws everything again when they change.
+int g_lights=-1,g_night=-1;   // the car's last value, the phones'
+long long g_lightsMs=0;
+void nightPoll(){
+    const long long now=now_ms();
+    if(g_lights==g_night||(g_night>0&&!g_lights&&(!g_keyRunning||now-g_lightsMs<2000||now-g_lastPowerChangeMs<2000)))return;
+    if(FILE* f=fopen("/fs/ram3/nbt-aa-night","w")){fprintf(f,"{\"headlights\":%d}\n",g_lights);fclose(f);g_night=g_lights;}
+}
+bool onHeadlights(void*,const bmw::BasicString<unsigned short>& v){
+    cdsLog("controls.headlights","/fs/ram3/nbt-aa-headlights",v);
+    char text[160];cdsText(v,text,sizeof(text));
+    if(strstr(text,"\"headlights\":")){g_lights=carNumber(text);g_lightsMs=now_ms();nightPoll();}
+    return true;
+}
 bool onHmiDisplay(void*,const bmw::BasicString<unsigned short>& v){
     static char last[160]="";powerValue("hmi.display","/fs/ram3/nbt-aa-hmidisplay",v,last,sizeof(last));return true;}
 long long g_pdcOffMs=-100000; // when it last went off over Android Auto
 long long g_aaLeftMs=-100000; // our page last lost the focus with the picture shown
 long long g_pdcOnMs=0;        // when it last came on
 int g_oeMacroSavedHold=0;     // where the parking display's close goes (pdc_state.hpp, parkCloseToOurs)
+volatile int g_appOver=0;     // side view or night vision: 1 open over our page, 2 our page is back (setActiveApp)
 const char* const kPdcFile="/fs/ram3/nbt-aa-pdc";   // CDS sensors.PDCStatus as text; nbt_decoder reads it every 20 ms
 // the parking assistant on (CDS PDCStatus 1, or iDrive opening its display, which can come first: pdc_state.hpp)
 void pdcOn(const char* why){
@@ -852,6 +868,16 @@ bool cdsNum(const char* t,const char* key,double* v){
     *v=strtod(p+n,&e);
     return e!=p+n;
 }
+// one write in place, whole for its readers, as the speed changes all the time while driving: a new file and a rename each
+// time also gave /fs/ram3 a new time stamp, and nbt_knob reads the directory again at each (flagsNew). Never shorter than
+// before (empty lines), so nothing old stays behind the text
+void tripFile(char* b,size_t n){
+    static const int fd=open("/fs/ram3/nbt-aa-trip",O_WRONLY|O_CREAT|O_TRUNC,0644);
+    static size_t longest;
+    while(n<longest)b[n++]='\n';
+    longest=n;
+    pwrite(fd,b,n,0);
+}
 template<int I> bool onTrip(void*,const bmw::BasicString<unsigned short>& v){
     cdsText(v,g_trip[I],sizeof(g_trip[I]));
     if(!g_tripLogged[I]){
@@ -862,8 +888,7 @@ template<int I> bool onTrip(void*,const bmw::BasicString<unsigned short>& v){
     char buf[kTrips*200];size_t n=0;
     for(int i=0;i<kTrips;++i)
         if(g_trip[i][0])n+=snprintf(buf+n,sizeof(buf)-n,"%s %s\n",kTripNames[i],g_trip[i]);
-    int fd=open("/fs/ram3/nbt-aa-trip.new",O_WRONLY|O_CREAT|O_TRUNC,0644);
-    if(fd>=0){write(fd,buf,n);close(fd);rename("/fs/ram3/nbt-aa-trip.new","/fs/ram3/nbt-aa-trip");}
+    tripFile(buf,n);
     if(I==6&&g_gpsOn){   // driving.speedActual
         double s;
         if(cdsNum(g_trip[6],"speedActual",&s)&&vfeed::speed(g_vehicle,s,now_ms()))vehicleFile();
@@ -990,11 +1015,12 @@ struct RowSlot { Entry* e; int c; };    // a row with a value (kChoices[c])
 struct PageSlot { Entry* e; int i; };   // kPages[i]
 // a list's cells (bmw::Variant): a text, one of iDrive's own pictures
 struct TextCell : bmw::Variant::Box {
-    bmw::BasicString<char> v;
-    explicit TextCell(const char* s):v(s) {}
-    int type() const { return 0x22; }
-    Box* clone() const { return new TextCell(*this); }
+    bmw::BasicString<unsigned short> v;
+    explicit TextCell(const unsigned short* s):v(s) {}
+    int type() const { return 0x25; }
+    Box* clone() const { return new TextCell(*(const unsigned short* const*)&v); }   // BMW exports no copy constructor of v
 };
+TextCell* textCell(const char* utf8) { unsigned short w[160];return new TextCell(devices::utf16(utf8,w,160)); }
 struct PictureCell : bmw::Variant::Box {
     unsigned id, kind;
     explicit PictureCell(unsigned i):id(i),kind(0x57) {}
@@ -1019,6 +1045,7 @@ public:
     bmw::PluginApp* app;
     bool stopping, polling, running, linesOff;   // linesOff: holdLines
     long long behindOffMs;   // behind() ends then
+    bool behindArrival;      // behind() since our page came on the screen from another one, not since a popup over it
     unsigned focusMask, visibleMask, menuMask;   // menuMask: our menu pages with the focus (2 settings, 4 system, 8 reset, 16 about, 64 logging,
                                                  // 512 dead reckoning, kPageBit << i: kPages[i])
     unsigned shownText, shownListenText, shownTitle; int shownBox[kBoxCount], shownListen, shownListenEnabled;
@@ -1032,7 +1059,7 @@ public:
     TargetPoll target;
     KeyWatch keyWatch;
     HoldSlot slots[kHoldCount];
-    Entry():app(0),stopping(false),polling(false),running(false),linesOff(false),behindOffMs(0),focusMask(0),visibleMask(0),menuMask(0),
+    Entry():app(0),stopping(false),polling(false),running(false),linesOff(false),behindOffMs(0),behindArrival(false),focusMask(0),visibleMask(0),menuMask(0),
             shownText(0),shownListenText(0),shownTitle(0),shownListen(-1),shownListenEnabled(-1),shownStepping(-1),window(0),holds(0),lastSideHold(0),lastAutoHold(0),lastSideHoldMs(-100000),lastHoldMs(-100000),lastFocusMs(0),lastBoxMs(-100000),
             backAdvanced(~0u,"back to the page before (BACK), a menu page has the focus"),backAbout(16,"back to the about page (BACK), there"),backDr(512,"back to the dead reckoning page (BACK), there"),showUntilMs(0),showRetryAtMs(0),showAnyway(false) {
         checker.e=this; verifier.e=this; redirectCheck.e=this; target.e=this; keyWatch.e=this; backAdvanced.e=this; backAbout.e=this; backDr.e=this; shownDrReset=-1;
@@ -1146,16 +1173,13 @@ public:
         if(menuMask&kForgetPageBit)usbRows(true,force);
         if(menuMask&kBtPageBit)btRows(force);
     }
-    // a row with a value: its list of one row, the name and what is chosen, drawn in a box at the right with our rule
-    // (rulesLink: the name, the box's three pictures, the value); without it as two plain columns
+    // a row with a value: its list of one row, the name and what is chosen, as two plain columns
     void rowTable(const char* name,const char* value,unsigned model) {
-        const int pictures=g_rulesOurs?3:0;
-        bmw::Map<unsigned,bmw::Variant>* m=new bmw::Map<unsigned,bmw::Variant>[pictures+2];
+        bmw::Map<unsigned,bmw::Variant>* m=new bmw::Map<unsigned,bmw::Variant>[2];
         const unsigned row=0;
-        m[0][row].obj=new TextCell(name);
-        for(int i=0;i<pictures;++i)m[1+i][row].obj=new PictureCell(kBoxPicture+i);
-        m[1+pictures][row].obj=new TextCell(value);
-        bmw::DataTableBase t(m,pictures+2);
+        m[0][row].obj=textCell(name);
+        m[1][row].obj=textCell(value);
+        bmw::DataTableBase t(m,2);
         app->updateModel(model,t);
     }
     // page 74's first row, drawn as those
@@ -1174,9 +1198,9 @@ public:
         shownForwards=now;
         bmw::Map<unsigned,bmw::Variant>* m=new bmw::Map<unsigned,bmw::Variant>[3];
         for(unsigned r=0;r<(unsigned)kForwardCount;++r){
-            m[0][r].obj=new PictureCell(now>>r&1?kTickOn:kTickOff);
-            m[1][r].obj=new TextCell(kForwards[r].title);
-            m[2][r].obj=new TextCell(kForwards[r].about);
+            m[0][r].obj=new PictureCell(now>>r&1?g_tickOn:g_tickOff);
+            m[1][r].obj=textCell(kForwards[r].title);
+            m[2][r].obj=textCell(kForwards[r].about);
         }
         bmw::DataTableBase t(m,3);
         app->updateModel(kForwardListModel,t);
@@ -1186,19 +1210,27 @@ public:
     void choiceTable(const Choice& ch,int v) {
         bmw::Map<unsigned,bmw::Variant>* m=new bmw::Map<unsigned,bmw::Variant>[3];
         for(unsigned r=0;r<(unsigned)ch.n;++r){
-            m[0][r].obj=new PictureCell((int)r==v?kMarkOn:kMarkOff);
-            m[1][r].obj=new TextCell(ch.titles[r]);
-            m[2][r].obj=new TextCell(ch.about[r]);
+            m[0][r].obj=new PictureCell((int)r==v?g_markOn:g_markOff);
+            m[1][r].obj=textCell(ch.titles[r]);
+            m[2][r].obj=textCell(ch.about[r]);
         }
         bmw::DataTableBase t(m,3);
         app->updateModel(choiceListModel(ch),t);
     }
     // a device list: per row the tick (iDrive's checkbox picture) and the device
-    void tickTable(unsigned model,const bool* on,const char text[][96],int n) {
+    // the grey "(no entries)" line of a device list: on the screen only while the list has no rows, and then in the
+    // list's place (car 2026-12-24: the empty list kept a row's height free above the line)
+    void emptyLine(unsigned list,unsigned label,bool show) {
+        static bmw::Parcel* yes=new bmw::Parcel(true);
+        static bmw::Parcel* no=new bmw::Parcel(false);
+        app->setProperty(list,kPropVisible,show?*no:*yes);
+        app->setProperty(label,kPropVisible,show?*yes:*no);
+    }
+    void tickTable(unsigned model,const bool* on,const char text[][160],int n) {
         bmw::Map<unsigned,bmw::Variant>* m=new bmw::Map<unsigned,bmw::Variant>[2];
         for(unsigned r=0;r<(unsigned)n;++r){
-            m[0][r].obj=new PictureCell(on[r]?kTickOn:kTickOff);
-            m[1][r].obj=new TextCell(text[r]);
+            m[0][r].obj=new PictureCell(on[r]?g_tickOn:g_tickOff);
+            m[1][r].obj=textCell(text[r]);
         }
         bmw::DataTableBase t(m,2);
         app->updateModel(model,t);
@@ -1210,39 +1242,37 @@ public:
     // Connections > USB (the devices in use) and its "Manage USB devices" (forget: the marked ones): sent when it changed
     void usbRows(bool forget,bool force) {
         devices::Usb u[devices::kMaxUsb];
-        static char text[devices::kMaxUsb][96];
+        static char text[devices::kMaxUsb][160];
         bool on[devices::kMaxUsb];
         const int n=devices::usbList(u,devices::kMaxUsb);
         unsigned h=2166136261u+(unsigned)n;
         for(int i=0;i<n;++i){
-            char label[160];
-            devices::usbLabel(u[i],label,sizeof(label));
-            devices::latin1(label,text[i],sizeof(text[i]));
+            devices::usbLabel(u[i],text[i],sizeof(text[i]));
             on[i]=forget?u[i].forget:u[i].on;
             h=rowSum(h,text[i],on[i]);
         }
         unsigned& shown=forget?shownForget:shownUsb;
         if(!force&&h==shown)return;
         tickTable(forget?kForgetListModel:kUsbListModel,on,text,n);
+        emptyLine(forget?kForgetList:kUsbList,forget?kForgetEmpty:kUsbEmpty,n==0);
         shown=h;
         plog(forget?"manage usb devices: rows":"usb devices: rows",n);
     }
     // Connections > Wireless: the car's paired phones
     void btRows(bool force) {
         devices::Bt b[devices::kMaxBt];
-        static char text[devices::kMaxBt][96];
+        static char text[devices::kMaxBt][160];
         bool on[devices::kMaxBt];
         const int n=devices::btList(b,devices::kMaxBt);
         unsigned h=2166136261u+(unsigned)n;
         for(int i=0;i<n;++i){
-            char label[160];
-            devices::btLabel(b,n,i,label,sizeof(label));
-            devices::latin1(label,text[i],sizeof(text[i]));
+            devices::btLabel(b,n,i,text[i],sizeof(text[i]));
             on[i]=b[i].on;
             h=rowSum(h,text[i],on[i]);
         }
         if(!force&&h==shownBt)return;
         tickTable(kBtListModel,on,text,n);
+        emptyLine(kBtList,kBtEmpty,n==0);
         shownBt=h;
         plog("wireless devices: rows",n);
     }
@@ -1292,14 +1322,14 @@ public:
         const int n=read(fd,b,sizeof(b)-1);close(fd);
         return n>=5&&!strncmp(b,"ready",5);
     }
-    // the hold page's lines, off while a session shows its picture (pdc_state.hpp, holdLinesOff): the status line, "Press OPTION for
+    // the hold page's lines and sides, off while a session shows its picture (pdc_state.hpp, holdLinesOff): the status line, "Press OPTION for
     // Settings." and "Hold BACK to go to previous screen in iDrive."; the stage's label is left to showStep
     void holdLines(bool session) {
         if(!app||stopping||holdLinesOff(session,lastFocusMs!=0,session&&pictureUp())==linesOff)return;
         linesOff=!linesOff;
         static bmw::Parcel* yes=new bmw::Parcel(true);
         static bmw::Parcel* no=new bmw::Parcel(false);
-        static const unsigned lines[]={kStatusLabel,848,849,987,989};
+        static const unsigned lines[]={kStatusLabel,848,849,987,989,5100,5101};
         for(unsigned i=0;i<sizeof(lines)/sizeof(lines[0]);++i)
             app->setProperty(lines[i],kPropVisible,linesOff||(lines[i]==kStatusLabel&&shownStepping==1)?*no:*yes);
         if(g_seeThrough)app->setProperty(kHoldState,kTuiSeeThrough,linesOff&&decoderMode()?*yes:*no);
@@ -1311,8 +1341,9 @@ public:
     // (car 2026-12-22, before: the picture off for the 8 s of a Comfort / Sport popup, an empty page under it).
     void behind(bool on) {
         behindOffMs=0;
-        if(on&&g_seeThrough&&linesOff&&decoderMode()){touch(kBehind);touch(kHidden);}   // kHidden: the controller is iDrive's now
-        else if(access(kBehind,F_OK)==0){
+        if(on&&g_seeThrough&&linesOff&&decoderMode()){touch(kBehind);touch(kHidden);return;}   // kHidden: the controller is iDrive's now
+        behindArrival=false;
+        if(access(kBehind,F_OK)==0){
             if(!holdFocused())touch(kHidden);   // first: not in front for a moment
             unlink(kBehind);
         }
@@ -1721,6 +1752,7 @@ public:
         if(focused){
             if(g_covering){g_covering=false;plog("call: our page back under the picture, ms after it lost the focus",(int)(now_ms()-g_lostSinceMs));}
             g_lostSinceMs=0;
+            if(g_appOver)g_appOver=2;
             // back on CarPlay / Android Auto during a call (user 2026-12-01: the driver's own way back, the menu entry or a
             // long BACK, after an iDrive key had ended it for this call, or a call that began in iDrive): iDrive's call
             // screens are sent back again from now on, as for a call that began over CarPlay / Android Auto
@@ -1748,7 +1780,9 @@ public:
             // the picture first: the rest of this took up to 0.23 s, the empty page on the screen (car 2026-12-22)
             unlink(kTuiKey);unlink(kLeave);   // keys from before this focus do not count; from the next line on they do
             if(!g_pdcActive)unlink(kHidden);
-            if(access(kBehind,F_OK)==0)e->behindOffMs=now_ms()+1000;   // iDrive's popup or page moves out over the picture first
+            // iDrive's popup moves out over the picture first; coming from another page (a long BACK, the menu entry) the
+            // picture is in front at once (owner 2026-12-23: that second of iDrive's animation at every long BACK)
+            if(access(kBehind,F_OK)==0){if(e->behindArrival)e->behind(false);else e->behindOffMs=now_ms()+1000;}
             touch(kRequest);   // the phone for us now
             if(readStatus(&e->running)==kTxtServiceDown)launchService();   // service not running: start it now
             e->holdLines(e->running);   // before the page's first frame
@@ -1798,7 +1832,9 @@ public:
         plog(visible?"hold visible 1, level":"hold visible 0, level",(int)s->idx);
         if(e->holdFocused())return true;
         if(visible){readStatus(&e->running);e->holdLines(e->running);}   // coming back: its focus follows up to 0.5 s later (car 2026-12-22)
+        const bool was=access(kBehind,F_OK)==0;
         if(!callCover(e->running,false))e->behind(visible);
+        if(visible&&!was&&access(kBehind,F_OK)==0)e->behindArrival=true;
         return true;
     }
 };
@@ -1923,6 +1959,7 @@ void TargetPoll::run() {
     if(!app||!e||e->stopping){active=false;return;}
     oeDeferredTick();   // deferred OE hold-state registration & text-id row label once integration finishes
     oeProcessLeaveBack(e);
+    nightPoll();
     bool running=false;
     readStatus(&running);
     keysPoll(running);
@@ -1932,6 +1969,7 @@ void TargetPoll::run() {
     {
         const unsigned title=g_phoneKind==2?kTxtTitleCarPlay:g_phoneKind==1?kTxtTitleAndroid:kTxtTitleAny;
         if(title!=e->shownTitle){
+            if(!e->shownTitle&&g_side[0])for(unsigned i=0;i<2;++i){const bmw::ImageID side={g_side[i],0x57};e->app->updateModel(6100+i,side);}
             bmw::TextID tt(title);app->updateModel(kTitleModel,tt);e->shownTitle=title;
         }
     }
@@ -3167,8 +3205,36 @@ static bool g_pdcManual=false;
 static long long g_pdcManualMs=0;
 static const char* const kPdcToggle="/fs/ram3/nbt-aa-pdc-toggle";
 
+// The side view and night vision over our page (issue 230). iDrive closes one at its button's or the speed's "off" only
+// while it is the active application, and makes a page's application the active one only when the page before it is in the
+// same container. Ours is in one of its own, so the display stayed. Its application is set here as it opens, and the one
+// from before when it closes. After a BACK out of it: at iDrive's next question for the active application, for that
+// comes on iDrive's own thread and our focus does not.
+static lumprobe::PageInfo g_page;
+static unsigned long g_pageEvent=0;       // the home application's function for event -5, 0: not found
+static unsigned long g_lumObj=0;          // iDrive's home application
+static int g_appBefore=-1;
+static pthread_t g_appThread;
+
+static void setActiveApp(int app){
+    char* const sm=((char*(*)(unsigned long))(unsigned long)g_page.manager)(g_lumObj+12);
+    const int field=lumprobe::typeField(*(const unsigned char**)(*(unsigned long*)sm+g_page.type));
+    plog(field<0?"oe hook: the state manager's type() not known, active application left":"oe hook: active application set",app);
+    if(field<0)return;
+    *(int*)(sm+field)=app;
+    ((void(*)(unsigned long,int))g_pageEvent)(g_lumObj,-5);
+}
+static int oeHookGetActiveApp(void* self){
+    int (*const get)(void*)=(int(*)(void*))g_oeOrigGetActiveApp;
+    if(g_appOver==2&&pthread_equal(pthread_self(),g_appThread)){
+        g_appOver=0;
+        if(oeIsMacroApp(get(self),g_oeMacroApps))setActiveApp(g_appBefore);
+    }
+    return get(self);
+}
+
 static void oeHookActivateMacroApplication(void* self,int macroApp,bool open){
-    const int curApp=g_oeOrigGetActiveApp?((int(*)(void*))g_oeOrigGetActiveApp)(self):-1;
+    const int curApp=g_oeOrigGetActiveApp?oeHookGetActiveApp(self):-1;
     const bool inMacro=oeIsMacroApp(curApp,g_oeMacroApps);
     const bool isPark=(macroApp==g_oeMacroApps[0]);
     const bool fromWeb=(isPark&&unlink(kPdcToggle)==0);
@@ -3211,8 +3277,12 @@ static void oeHookActivateMacroApplication(void* self,int macroApp,bool open){
             if(!g_pdcActive)pdcFile(1);
             pdcOn("parking assistant: iDrive opens its display, picture hidden at once, Android Auto was on screen");
         }
+        const bool overOurs=!isPark&&g_oeMacroSavedHold&&g_pageEvent&&g_lumObj;
+        if(!inMacro)g_appBefore=curApp;
+        if(overOurs){g_appThread=pthread_self();g_appOver=1;}
         if(g_oeOrigActivateMacroApp)
             ((void(*)(void*,int,bool))g_oeOrigActivateMacroApp)(self,macroApp,open);
+        if(overOurs)setActiveApp(macroApp);
         return;
     }
     bool running=false;
@@ -3246,6 +3316,7 @@ static void oeHookActivateMacroApplication(void* self,int macroApp,bool open){
             if(sm){
                 const unsigned long smVt=*(unsigned int*)sm;
                 ((void(*)(void*,unsigned long))(*(unsigned int*)(smVt+52)))(sm,holdId);
+                if(g_appOver){g_appOver=0;setActiveApp(g_appBefore);}
                 plog("oe hook: PDC close -> switched directly to hold HmiId",(int)holdId);
                 return;
             }
@@ -3443,6 +3514,7 @@ static void oeHookAppMgrLocked(const OeMap* maps,int nmaps){
     g_oeOrigActivateMacroApp=g_oeAppMgrVtNew[2+6];
     if(oeInMaps(maps,nmaps,g_oeOrigActivateMacroApp,1)&&oeInMaps(maps,nmaps,g_oeOrigActivateMacroApp+143,1))
         oeDecodeMacroAppIds((const unsigned char*)g_oeOrigActivateMacroApp,144,g_oeMacroApps);
+    g_oeAppMgrVtNew[2+3]=(unsigned long)&oeHookGetActiveApp;
     g_oeAppMgrVtNew[2+6]=(unsigned long)&oeHookActivateMacroApplication;
     g_oeAppMgrObj=mgrObj;
     g_oeAppMgrVtOrig=g_oeAppMgrVt;
@@ -3469,7 +3541,7 @@ static void oeHookAppMgrLocked(const OeMap* maps,int nmaps){
 //     cleanly in oeRestoreVtables() on destroy().
 static unsigned long g_lumVtNew[2+64];     // our copy (save slot -> lumHookSave)
 static unsigned long g_lumVtForce[2+64];   // during a forced save: ONLY app slot answers our non-storable stub
-static unsigned long g_lumOrigSave=0,g_lumObj=0,g_lumVtOrig=0;
+static unsigned long g_lumOrigSave=0,g_lumVtOrig=0;
 static int g_lumSaveSlot=-1,g_lumAppSlot=-1,g_lumAppTypeSlot=-1,g_lumNonStorableAt=-1,g_lumHomeAt=-1;
 static bool g_lumDone=false;               // stop retrying LumStart (hooked or permanently gave up)
 static int lumFakeNonStorableAt(void*){ return g_lumNonStorableAt; }
@@ -3612,6 +3684,14 @@ static void keysFind(const OeMap* maps,int nmaps,int n){
     }
     plog(g_keysSlot<0?"forwarded keys: not this software, undone with BACK":"forwarded keys: iDrive's handler found, slot",g_keysSlot);
 }
+static void pageFind(const OeMap* maps,int nmaps,int n){
+    for(int s=0;s<n&&!g_pageEvent;++s){
+        const unsigned long f=g_lumVtNew[2+s];
+        if(oeInMaps(maps,nmaps,f+lumprobe::kPageCode-1,1)&&lumprobe::decodePage((const unsigned char*)f,(unsigned int)f,&g_page)&&
+           oeInMaps(maps,nmaps,g_page.manager,1))g_pageEvent=f;
+    }
+    plog(g_pageEvent?"active application: iDrive's function found":"active application: not this software, side view and night vision stay as they are",0);
+}
 
 // under g_oeMu and the SIGSEGV guard
 static void lumHookLocked(const OeMap* maps,int nmaps){
@@ -3699,6 +3779,7 @@ static void lumHookLocked(const OeMap* maps,int nmaps){
         return;
     }
     keysFind(maps,nmaps,n);
+    pageFind(maps,nmaps,n);
     memcpy(g_lumVtForce,g_lumVtNew,sizeof g_lumVtNew);
     for(int i=0;i<64;++i)g_lumFakeAppVt[i]=(unsigned long)&lumFakeZero;
     g_lumFakeAppVt[g_lumAppTypeSlot]=(unsigned long)&lumFakeNonStorableAt;
@@ -3744,6 +3825,32 @@ static void lumHookLocked(const OeMap* maps,int nmaps){
              obj,vt,n,g_lumSaveSlot,g_lumOrigSave,g_lumAppSlot,g_lumAppTypeSlot,g_lumNonStorableAt,g_lumHomeAt,g_lumSubCount);
     plog(msg,0);
 }
+// is the car coded so (BMW's name of a parameter's value)? 1 yes, 0 no, -1 not known
+static int oeCoded(const OeMap* m,int n,const char* value){
+    const unsigned int name=(unsigned int)oeFindStr(m,n,value);
+    for(int i=0;name&&i<n;++i){
+        if(!m[i].w||m[i].start>=0x10000000ULL)continue;
+        for(unsigned long p=(unsigned long)m[i].start;p+sizeof(CodingRow)<=(unsigned long)m[i].end;p+=4){
+            const CodingRow& r=*(const CodingRow*)p;
+            if(r.name!=name||!r.data||!oeInMaps(m,n,r.data,0)||!oeInMaps(m,n,r.data+r.len-1,0))continue;
+            const int c=codingRow(r,(const unsigned char*)(unsigned long)r.data);
+            if(c>=0)return c;
+        }
+    }
+    return -1;
+}
+// A car coded without a camera and without a parking display shows nothing in reverse: nbt_decoder then leaves the
+// picture on (discussion 266, a MINI F56: black for 1 s at every R). Not known: as in a car that has them.
+static void reverseViewLocked(const OeMap* m,int n){
+    static bool known=false;   // the search for iDrive's home application is repeated until it is there
+    if(known)return;
+    const int cam=oeCoded(m,n,"va_CAMERA_SYSTEM_none"),rv=oeCoded(m,n,"va_MACRO_RV_C_nicht_aktiv"),pdc=oeCoded(m,n,"va_MACRO_PDC_nicht_aktiv");
+    known=cam>=0&&rv>=0&&pdc>=0;
+    char msg[120];
+    snprintf(msg,sizeof msg,"coding: no camera %d, no rear view %d, no parking display %d",cam,rv,pdc);
+    plog(msg,0);
+    if(cam==1&&rv==1&&pdc==1)touch("/fs/ram3/nbt-aa-no-reverse-view");
+}
 static void lumTryHook(){
     pthread_mutex_lock(&g_oeMu);
     if(g_lumDone){pthread_mutex_unlock(&g_oeMu);return;}
@@ -3751,7 +3858,7 @@ static void lumTryHook(){
     const int nmaps=oeMaps(maps,1024);
     if(nmaps){
         struct sigaction sa,old; memset(&sa,0,sizeof sa); sa.sa_handler=oeSegvGuard; sigaction(SIGSEGV,&sa,&old);
-        if(sigsetjmp(g_oeJump,1)==0) lumHookLocked(maps,nmaps);
+        if(sigsetjmp(g_oeJump,1)==0){ lumHookLocked(maps,nmaps); reverseViewLocked(maps,nmaps); }
         else { plog("lum: memory fault while looking, left alone",0); g_lumDone=true; }
         sigaction(SIGSEGV,&old,0);
     }
@@ -4108,21 +4215,21 @@ void StartMenu::run() {
     app->post(this,5000);
 }
 
-// Our three rules for the menu's lists (rules_patch.hpp: a row's value in a box, a device row's tick in a checkbox
-// row's place, an option's two lines) and the see-through layer of our page: the car's rules file with them is written
-// to RAM and linked over the car's path (pathmgr_symlink, as ln -sP; it lasts until the head unit restarts), before
-// iDrive reads the rules: it does so after create() (emulator 2026-12-21; the car 2026-12-22: the boxes were there).
-// Only when the file is as expected and what was written reads back the same; otherwise no link, and the lists draw
-// with iDrive's plain list rule (columns, no box). A second create() in one start reads ours through the link: nothing
-// to do.
+// Our rules for the menu's lists (rules_patch.hpp: an option's two lines) and the see-through
+// layer of our page: the car's rules file with them is written to RAM and linked over the car's path (pathmgr_symlink,
+// as ln -sP; it lasts until the head unit restarts), before iDrive reads the rules: it does so after create() (emulator
+// 2026-12-21; the car 2026-12-22). Only when the file is as expected and what was written reads back the same;
+// otherwise no link, and the lists draw with iDrive's plain list rule (columns, no box). A second create() in one start
+// reads ours through the link: nothing to do.
 const char* const kRulesFile="/opt/hmi/data/ro/app/hmigenengine/hmigen_generationrules.pbg";
+const char* const kViewsFile="/opt/hmi/data/ro/common/view/views.pbvs";   // the car's widgets by name
 const char* const kRulesOurs="/fs/ram3/nbt-aa-rules.pbg";
 unsigned char* wholeFile(const char* path,size_t* size) {
     struct stat st;
     const int fd=open(path,O_RDONLY);
     if(fd<0)return 0;
     unsigned char* d=0;
-    if(fstat(fd,&st)==0&&st.st_size>0&&st.st_size<(1<<20)&&(d=(unsigned char*)malloc((size_t)st.st_size))!=0){
+    if(fstat(fd,&st)==0&&st.st_size>0&&st.st_size<(8<<20)&&(d=(unsigned char*)malloc((size_t)st.st_size))!=0){
         size_t got=0;ssize_t n;
         while(got<(size_t)st.st_size&&(n=read(fd,d+got,(size_t)st.st_size-got))>0)got+=(size_t)n;
         if(got!=(size_t)st.st_size){free(d);d=0;}
@@ -4132,14 +4239,27 @@ unsigned char* wholeFile(const char* path,size_t* size) {
     return d;
 }
 void rulesLink() {
-    size_t n=0,back=0;
+    size_t n=0,back=0,vn=0;
+    unsigned made=0,again_made=0;
+    unsigned char* views=wholeFile(kViewsFile,&vn);
+    if(!views)plog("rules: the car's widget file cannot be read, no list rule of ours; errno",errno);
+    // 1 the checkbox, 2 the check mark: read from the car
+    const int ticks=(rulespatch::tickPictures(views,vn,"checkablebutton2d",&g_tickOn,&g_tickOff)?1:0)
+        |(rulespatch::tickPictures(views,vn,"selectionlist2d",&g_markOn,&g_markOff)?2:0);
+    plog("rules: the lists' tick pictures read from the car's widget file, which",ticks);
+    plog("rules: the checkbox picture",(int)g_tickOn);
+    plog("rules: the check mark picture",(int)g_markOn);
+    const unsigned unblocked=rulespatch::layerUnblocked(views,vn);
+    plog("rules: the layer's unblocked property in the car's widget file (0: not found, our page not see-through)",(int)unblocked);
     unsigned char* in=wholeFile(kRulesFile,&n);
-    if(!in){plog("rules: the car's file cannot be read, the lists stay plain; errno",errno);return;}
+    plog("rules: the page's side pictures",in&&rulespatch::sidePictures(in,n,g_side)?(int)g_side[0]:0);
+    if(!in){free(views);plog("rules: the car's file cannot be read, the lists stay plain; errno",errno);return;}
     rulespatch::Buf out;rulespatch::bufInit(out);
-    const rulespatch::Result r=rulespatch::patch(in,n,out);
-    const bool layer=r==rulespatch::kAlready?rulespatch::hasSeeThrough(in,n):rulespatch::hasSeeThrough(out.d,out.n);
-    free(in);
-    if(r==rulespatch::kAlready){g_rulesOurs=true;g_seeThrough=layer;plog("rules: ours are there (linked before in this start)",(int)n);}
+    const rulespatch::Result r=rulespatch::patch(in,n,views,vn,unblocked,out,&made);
+    free(in);free(views);
+    // made: 1 the ticked row's rule, 2 the two-line row's, 4 our page see-through
+    if(r==rulespatch::kAlready){g_seeThrough=(made&rulespatch::kMadeSeeThrough)!=0;plog("rules: ours are there (linked before in this start), which",(int)made);}
+    else if(r==rulespatch::kNothing)plog("rules: this car has none of the widgets, the lists stay plain; bytes",(int)n);
     else if(r!=rulespatch::kPatched)plog("rules: the car's file is not as expected, the lists stay plain; bytes",(int)n);
     else{
         const int fd=open(kRulesOurs,O_WRONLY|O_CREAT|O_TRUNC,0644);
@@ -4147,12 +4267,12 @@ void rulesLink() {
         if(fd>=0)close(fd);
         unsigned char* again=written?wholeFile(kRulesOurs,&back):0;
         rulespatch::Buf none;rulespatch::bufInit(none);
-        const bool same=again&&back==out.n&&!memcmp(again,out.d,back)&&rulespatch::patch(again,back,none)==rulespatch::kAlready;
+        const bool same=again&&back==out.n&&!memcmp(again,out.d,back)&&rulespatch::patch(again,back,0,0,unblocked,none,&again_made)==rulespatch::kAlready&&again_made==made;
         rulespatch::bufFree(none);
         free(again);
         if(!same){unlink(kRulesOurs);plog("rules: ours could not be written to RAM, the lists stay plain; errno",errno);}
         else if(pathmgr_symlink(kRulesOurs,kRulesFile)!=0)plog("rules: no link over the car's file, the lists stay plain; errno",errno);
-        else{g_rulesOurs=true;g_seeThrough=layer;plog(layer?"rules: the car's file with ours linked over it, our page see-through; bytes":"rules: the car's file with ours linked over it, bytes",(int)out.n);}
+        else{g_seeThrough=(made&rulespatch::kMadeSeeThrough)!=0;plog("rules: the car's file with ours linked over it, which",(int)made);}
     }
     rulespatch::bufFree(out);
 }

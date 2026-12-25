@@ -69,7 +69,7 @@ SRM_GUARD = SRM_DIR + '/libnbt_aa_guard.so'
 SRM_FILES = (SRM_GUARD, SRM_CFG)                # global; the hook lives in each slot (slot-<x>/libnbt_aa_hook.so)
 SRM_HOOK_LEGACY = SRM_DIR + '/libnbt_aa_hook.so'  # old global location, removed if still present
 SRM_MARK = '/fs/ram3/nbt-aa-srm'                # the guard's marker of this boot, in RAM
-SRM_LOG = '/fs/ram3/nbt-aa-srm-hook.log'        # the hook's fallback log, in RAM
+SRM_LOG = '/dev/shmem/nbt-aa-srm-hook.log'      # the hook's fallback log, in RAM
 UPDATE_DIR = '/var/opt/hmi/data/rw/NbtAndroidAutoUpdate'   # staged package + request for the boot service
 USB_BIN = 'UPD12345.BIN'                        # BMW NBT Settings > Software update looks for UPD*.BIN
 USB_BIN_LEGACY = ('NBT_AACP.BIN', 'NBT_AACP_SRM.BIN', 'NBT_AACP_UNINSTALL.BIN')
@@ -94,7 +94,7 @@ SIZE_MIN = 1024 * 1024
 # among the words before them; '>|' and '&>' write to a file), a slay naming any program not ours (only the last name
 # was looked at); a cd counts only for what follows it with && (cd x || rm y, (cd x); rm y run rm elsewhere).
 CHANGES = {'rm', 'rmdir', 'mv', 'cp', 'touch', 'mkdir', 'chmod', 'ln'}
-READS = {'uname', 'test', 'ls', 'cksum', 'cat', 'pidin', 'grep', 'sed', 'true', 'sloginfo', 'tail'}
+READS = {'uname', 'test', 'ls', 'cksum', 'cat', 'pidin', 'grep', 'sed', 'true', 'sloginfo', 'tail', 'qdbc'}
 OTHERS = {'cd', 'echo', 'slay'}                 # the only other programs the installer runs (checked below)
 OUR_PROGRAMS = {'native_service', 'nbt_cluster', 'nbt_remote'}
 SEPARATORS = {'&&', '||', ';', '(', ')', '|', '&'}
@@ -110,6 +110,8 @@ def simple_commands(command):
     for token in list(lex) + [';']:
         if token in SEPARATORS:
             if words or targets:
+                while words and '=' in words[0] and not words[0].startswith('/'):
+                    words = words[1:]              # VAR=value before the program
                 result.append((words, targets, token))
             words, targets = [], []
         elif token in ('>', '>>', '>&'):
@@ -182,8 +184,6 @@ def refused(command, root=''):
         if last != '&&':
             cwd = None                             # a cd holds only for what follows it with &&
         last = after
-        while words and '=' in words[0] and not words[0].startswith('/'):
-            words = words[1:]                      # VAR=value before the program
         for target in targets:
             if target == '/dev/null':
                 continue
@@ -195,6 +195,9 @@ def refused(command, root=''):
         verb, args = posixpath.basename(words[0]), [w for w in words[1:] if not w.startswith('-')]
         if verb not in CHANGES | READS | OTHERS:
             return 'a program the installer does not run: %s' % verb
+        if verb == 'qdbc' and not (words[1:2] == ['-dmme'] and len(words) == 3 and words[2].startswith('SELECT ')
+                                   and ';' not in words[2]):
+            return 'not one SELECT on the media database: %s' % ' '.join(words)
         if verb == 'cd':
             problem = outside(args[0]) if args else 'cd without a folder'
             if problem:
@@ -275,6 +278,7 @@ T = {
                      '30 s). Then: hold BACK to open CarPlay / Android Auto.'),
     'done_uninstall': ('Deinstallation vorgemerkt. Nach dem naechsten iDrive-Neustart ist alles weg.',
                        'Uninstall queued. Everything is gone after the next iDrive restart.'),
+    'done_uninstall_now': ('Entfernt. Jetzt das iDrive neu starten.', 'Removed. Now restart iDrive.'),
     'busy': ('Bitte warten ...', 'Please wait ...'),
     'rebooting': ('Starte die Head Unit neu (nbt_reset) ...', 'Rebooting the head unit (nbt_reset) ...'),
     'reboot_no_bin': ('nbt_reset ist auf der Head Unit noch nicht installiert, versuche direkten Reset ueber ENET ...',
@@ -910,6 +914,16 @@ def install(nbt, log, root='', force=False, slot=None, srm=False):
     log(tr('done_install'))
 
 
+def reads_requests(nbt, root=''):
+    """The package on the head unit applies a queued request at its next start: the SRM guard is there, or the loader
+    is one with the boot service (it names UPDATE_DIR; the loaders before it do not). The loader is read and looked
+    through here: the head unit's own tools are not the same everywhere (the emulator's image has no grep)."""
+    if nbt.run("test -f '%s'" % (root + SRM_GUARD), check=False)[0] == 0:
+        return True
+    code, data, _ = nbt.run("cat '%s/libNbtAndroidAuto.so'" % (root + PLUGIN_DIR), check=False)
+    return code == 0 and posixpath.basename(UPDATE_DIR).encode('ascii') in data
+
+
 def uninstall(nbt, log, root=''):
     nbt.root = root
     preflight_root = root + '/var/opt/hmi/data/rw'
@@ -921,15 +935,23 @@ def uninstall(nbt, log, root=''):
         nbt.run('slay -f -Q -s TERM nbt_cluster', check=False)
         nbt.run('slay -f -Q -s TERM nbt_remote', check=False)
         time.sleep(3)
-    queue_request(nbt, log, root, 'uninstall\n')
-    log(tr('done_uninstall'))
-
-def newest_logs(names, kind, count=2):
-    """The count newest session logs of a kind among names: <kind>-<session>.log, the session counting up."""
-    found = sorted((int(n[len(kind) + 1:-4]), n) for n in names
-                   if n.startswith(kind + '-') and n.endswith('.log') and n[len(kind) + 1:-4].isdigit())
-    return [n for _, n in found[-count:]]
-
+    if reads_requests(nbt, root):
+        queue_request(nbt, log, root, 'uninstall\n')
+        log(tr('done_uninstall'))
+        return
+    # a package from before the boot service (3e429a15, 2026-12): its loader reads no request (discussion 249: "it
+    # says queued, you restart and nothing happens"). Removed here, as the installer of that time did.
+    log('  a package from before the boot service: removed now')
+    nbt.run("test -d '%s' && touch '%s/disabled'" % (root + RT_DIR, root + RT_DIR), check=False)
+    if not root:
+        nbt.run("rm -f '%s' '%s'" % (SLOT_LINK, SLOT_INFO), check=False)   # the loader's, in RAM
+    for directory in (PLUGIN_DIR, RT_DIR, UPDATE_DIR):
+        nbt.run("rm -r '%s'" % (root + directory), check=False)
+        still = nbt.run("test -e '%s'" % (root + directory), check=False)[0] == 0
+        log('  %s %s' % ('NOT removed' if still else 'removed', directory))
+        if still:
+            raise InstallError('Could not remove ' + directory)
+    log(tr('done_uninstall_now'))
 
 def pending_version(slot_info, slot_file, boot_log, slot_versions):
     """The version installed since this boot began, which only a reboot starts; None when the one running is the one
@@ -961,12 +983,12 @@ def save_logs(nbt, log, target_zip, root=''):
                 root + RT_DIR + '/slot-b/version', root + UPDATE_DIR + '/request', root + UPDATE_DIR + '/slot/version', root + RT_DIR + '/vid.dpi', '/fs/ram3/nbt-reboot.log']
     # this boot's session logs as they are now, from RAM (2026-12-13): logs/ has only the copy boot.sh makes when the
     # state changes (<kind>-last.log: not the end of a session still running, and of two sessions only the last), and
-    # knob-tail.log 200 lines, often only MOST traffic. The two newest of each kind and the end of knob.log. (With
-    # persistent logging they are in logs/ and none is in RAM.)
+    # knob-tail.log 200 lines, often only MOST traffic. Every session's (until 2026-12-24 the two newest: the one
+    # that dropped was gone; about 1 MB an hour) and the end of knob.log. (With persistent logging they are in logs/ and
+    # none is in RAM.)
     if not root:
-        names = listing(nbt, NATIVE_DIR)
-        for kind in ('carplay', 'nbt_decoder', 'capture'):
-            sources += [NATIVE_DIR + '/' + name for name in newest_logs(names, kind)]
+        sources += [NATIVE_DIR + '/' + name for name in listing(nbt, NATIVE_DIR)
+                    if name.startswith(('carplay-', 'nbt_decoder-', 'capture-')) and name.endswith('.log')]
     # after a restart (car 2026-12-15: "no signal", then a restart, none of it in the zip), what stays on flash: the
     # watchdog's report (wd_err_*: CPU use and every thread) in /var/dump, whose cores overview.txt only lists, and the
     # first and last snapshot of gpu-watch.sh's newest freeze folder (the graphics hang)
@@ -1002,7 +1024,7 @@ def save_logs(nbt, log, target_zip, root=''):
             if staged_ver:
                 pending = staged_ver
         _, data, _ = nbt.run('uname -a; ls -l %s %s/slot-a %s/slot-b %s /var/dump /var/dump/save; pidin 2>&1 | '
-                             'grep -e native_service -e nbt_ -e NmeCmdLine'
+                             'grep -e native_service -e nbt_ -e NmeCmdLine; pidin ttimes'   # CPU time per thread
                              % (root + RT_DIR, root + RT_DIR, root + RT_DIR, root + PLUGIN_DIR),
                              check=False)
         if pending:
@@ -1013,6 +1035,19 @@ def save_logs(nbt, log, target_zip, root=''):
         # never in a ZIP
         _, data, _ = nbt.run('sloginfo 2>/dev/null | tail -3000', check=False)
         archive.writestr('slog.txt', data)
+        if not root:
+            # why BMW's audio manager refuses F3 and F6 (ERROR 42): they are the online music sources, ready only when
+            # the media database has the OnlineEntertainment slot; and which io-amp input each zone plays into
+            try:
+                _, data, err = nbt.run(
+                    '; '.join('LD_LIBRARY_PATH=/lib:/usr/lib /bin/qdbc -dmme "%s"' % q for q in (
+                        'SELECT * FROM slots', 'SELECT * FROM outputdevices', 'SELECT * FROM zoneoutputs',
+                        'SELECT * FROM _custom_info_', "SELECT slotid, available, active FROM mediastores WHERE slotid "
+                        "IN (SELECT slotid FROM slots WHERE name = 'OnlineEntertainment')"))
+                    + '; ls -l /mnt/quota/mm/OnlineEntertainment', timeout=20, check=False)
+            except InstallError as exc:            # the database busy: the other logs are still worth saving
+                data, err = b'', str(exc).encode()
+            archive.writestr('media.txt', data + err)
     os.replace(target_zip + '.part', target_zip)
     log('%d files saved: %s' % (count, target_zip))
     if pending:

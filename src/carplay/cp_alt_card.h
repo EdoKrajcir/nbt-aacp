@@ -339,6 +339,7 @@ static void ac_cut(int k, int y0, int y1)
 
 struct ac_line {
     int k[24], n, x0, x1, y0, y1;
+    int cyrillic;   /* the unit's letters (ACT_DIST's only rendered templates, discussion 231) */
     char text[16];
 };
 
@@ -371,8 +372,10 @@ static int ac_distance(struct ac_line* d, int strong)
         for (int j = s; j < n && len < 14; ++j) {
             const struct ac_comp* c = &ac.c[ord[j]];
             const int gap = c->x0 - last - 1;
-            if (gap > h || c->y0 > base + 4 || c->y1 < base - h)
-                break;   /* too far off, or not on this line */
+            if (c->y0 > base + 4 || c->y1 < base - h)
+                continue;   /* another line's: "and then" under the card (490 m read as 90, 200 as 00) */
+            if (gap > h)
+                break;   /* too far off */
             if ((t = ac_match1(ACT_DIST, ord[j], 1, &diff)) < 0 || diff > AC_MATCH)
                 break;
             const char l = ac_tpl[t].label[0];
@@ -387,6 +390,7 @@ static int ac_distance(struct ac_line* d, int strong)
                 if (gap < 5)
                     break;   /* the unit stands a space off the number */
                 unit = 1;
+                d->cyrillic = ac_tpl[t].src;
             } else if (gap > 4)
                 break;
             d->text[len++] = l;
@@ -788,7 +792,8 @@ static void ac_street(const struct ac_line* d, int strong, struct ac_result* r)
         if (!out[i])
             break;
     }
-    if (letters && unknown * 4 <= letters)
+    /* beside a Cyrillic unit a small letter is one that only looks Latin ("Cacaa" for "Садова"): no street then */
+    if (letters && unknown * 4 <= letters && !(d->cyrillic && strpbrk(out, "abcdefghijklmnopqrstuvwxyz")))
         strcpy(r->road, out);
 }
 

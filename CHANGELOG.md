@@ -4,8 +4,121 @@ Versions are named after the build date of the installer payload. Since 2026-12-
 GitHub build's name (`2026.12.07.17-b345a1ff`: UTC date, run number, commit) with `+CLEAN` or `+DIRTY`; iDrive's
 Settings > About shows it for each slot.
 
-## Unreleased (fork valinet/nbt-android-auto)
+## Next release
 
+Mostly fixes for things you reported, less CPU, and 6WA clusters that set themselves up. "Car" below means the thing itself was
+seen in a car, "host" that it was only tested on a PC or in the emulator.
+
+### Cluster and head-up display
+
+- **6WA clusters need no option files any more.** The plug-in finds out by itself which one it is (right half or all the way
+  across), where it sits on the MOST bus and whether the guidance is on the HUD. Your files still work, and
+  `cluster-f15-hud-off` and `guidance-active-off` switch the new part off (logisk, #304): car (F10 with the full 6WA; an X3
+  F25 with the files still set), the right half one not driven yet.
+- **Full 6WA: the speed limit and the alert moved left of the arrow.** A right turn went through them (logisk, #304): host.
+- **Trip data, recent calls and favourites also show in cars whose cluster sits at MOST address 0102** instead of 0101 (found
+  by T3GGS, discussion 287): host. T3GGS put 0102 in by hand and has both lists: car (X3 F25).
+- **Wireless CarPlay: the arrow no longer goes away 60 s after the start,** for up to 5 s, and iDrive's recent calls,
+  favourites and song are no longer wiped with it (found in tofandao-stack's log, #304): host.
+- **Roller on the steering wheel while a CarPlay call rings, Bluetooth off:** Accept / Reject stays. iDrive's music list came
+  up over it and stayed (found by bartekbilin, discussion 40): host.
+
+### Early NBT software (2012, early 2013)
+
+- **Controller, sound switching and cluster work.** They stayed dead, because we asked BMW's service for version 4.4 and it is
+  4.3 there; now we ask for 4.3 everywhere, which newer units accept too (measured by Djanlu90,
+  JayJay3071/nbt-android-auto #203): host.
+- **Android Auto starts.** It refused every phone, because two BMW programs it wants out of the way don't exist there (found
+  in f20bmw2013's logs, JayJay3071/nbt-android-auto #269): host.
+
+### Phone and Wi-Fi
+
+- **Android Auto on a still screen stays.** TEL's phone list went after 5 s and left iDrive's empty page: the phone sends no
+  new picture while nothing moves, and we took that for a phone that is gone (discussion 316): host (the cause
+  seen in a car's log, F36, NBT_L15184A).
+- **RTL8812BU sticks: every data packet to the phone is numbered now.** They all had number 0, so a phone may take one that is
+  sent again for a duplicate and drop it (from Metsavend's #308): host.
+- **Android Auto with the car's GPS: the map points the right way.** The heading was up to 105 degrees off. It is read as
+  CarPlay reads it now and checked against the way driven; the `AA_GPS` log line says how the car counts, never a heading
+  (zikson, #291): car (F10, NBT_O16255A, by eye, before the last clean-up of the code), reversing not driven.
+- **Night mode stays dark when the ignition goes off.** The phone's picture turned white, as the car switches its lights off
+  then. Lights off while driving counts after 2 s (found by KrIsKa7a, JayJay3071/nbt-android-auto #262): host.
+
+### Under the hood
+
+- **Less CPU, with or without a phone.** The controller program read the whole of `/fs/ram3` 50 times a second for its flag
+  files, now only when something in it has changed. In the emulator the car's RAM disk driver needs 60 % less for it and the
+  program 50 % less: host.
+- **Uninstall leaves HU Tool's `srm.cfg` alone,** the file that opens SSH on port 31. It only deletes our own now (found by
+  buzzer, discussion 294): host.
+- **Save logs:** `overview.txt` lists the CPU time of every thread.
+
+## 2026.12.25.154
+
+The build before the last three changes (fc1b5bbd) was driven in an F10 for 24 minutes on wireless CarPlay without a fault.
+"car" below means the thing itself was seen in a car.
+
+- Waze with Ukrainian (Cyrillic) units: м and км were not read, so the whole card was dropped, arrow included. A street in
+  Cyrillic letters is still left out (found by mmsa-tech, discussion 231): car (X3 F25, 2026-12-25).
+- Wireless CarPlay counted as running while it was still waiting for the iPhone: at every retry music on Bluetooth jumped to
+  F3 and MEDIA went to CarPlay. Both stay the car's until CarPlay is really up (found by BugTan, issue 249): host.
+- Settings > Connections: an iPhone unticked for wireless while another phone is ticked kept its Bluetooth link, and CarPlay
+  went on trying it for the rest of the drive. It is let go now (BugTan, issue 249): host. A session already running with it
+  goes on until it ends.
+- Wireless CarPlay: 2026.12.24.150 sends a lost answer again sooner, but the gap still doubled every time, so after a few bad
+  seconds the next try could come after the 10 s the iPhone waits. The gap is 2 s at most now, on the cable too: host.
+- Siri and the navigation voice went into one queue packet by packet, so Siri stuttered while the other was open and stayed
+  1.3 s late after it. Each has its own now (found by dontpannic88, discussion 235): host.
+- Audio gain: about 30 s after the gauge had gone from above 0 dB back to 0, the limiter got about 30 times slower to compute,
+  and on Android Auto the music stuttered for good. Its state comes to rest now, on CarPlay too, and the sound is the same
+  sample for sample (zikson, #239): Android Auto car (zikson's F10), CarPlay host.
+- CarPlay on a cable that only gets a slow USB link (12 Mbit/s): it ended about 10 s after the pairing, before the picture. A
+  block that filled its last packet exactly had no end mark, so the iPhone never got it (found by joshparker0, discussion
+  228): host.
+- Reverse on a car without a camera, rear view or parking display: the picture went away for 1 s every time. It stays now, by
+  the car's own coding (found by kaiserdj, discussion 266): emulator.
+- Side view and night vision opened over CarPlay or Android Auto did not close again by their button; they do, and the phone's
+  picture is back (found by harryberlin, discussion 230): emulator.
+- 6WB cluster in a CarPlay call: turning the roller brings the call list back, as a push did; it was iDrive's music list (found
+  by dontpannic88, discussion 40): host.
+- The connecting page has BMW's blue sides again, black since 2026.12.24.150: emulator.
+- Start by SRM on an NBT with software of 2012: it mounts its RAM disk after iDrive has started, the start guard could not
+  write its mark there and gave up without a word (found by lorent8, discussion 278): emulator, not tried on such a car. A
+  start without the RAM disk no longer counts as a crash: host.
+- "Save logs" takes BMW's own media tables too (`media.txt`), to see why some cars refuse F3 or F6: host.
+- Every CI build has the Python installer for macOS and Linux as an artifact, not only the releases.
+
+## 2026.12.24.150
+
+- Wireless CarPlay on an NBT with software of 2012 (NBT_C12341I): its Bluetooth refuses the empty field the iPhone's
+  service was registered with (`ERROR_INVALID_PARAM`); the car's own iAP UUID goes in there then (found by alexwafer,
+  discussion 238). Newer software as before: car (alexwafer's, 2026-12-24).
+- Wireless CarPlay ended by itself while driving (car log, 2026-12-24): the iPhone ends a session when its keep-alive has
+  no answer for 10 s, and a lost packet of ours went out again only after 1.5, 4.5 and 10.5 s. Now after 0.3, 0.9, 2.1,
+  4.5 and 9.3 s; a lost knob turn or swipe is no longer stuck for 1.5 s either. Wireless Android Auto uses the same: host.
+- Waze's arrows: 490 m shown as 90 or 200 as 0 till the turn (logisk, discussion 102). On a card with "and then" under
+  it, a letter down there that stands between two digits cut the number in two: host, with the car's own picture.
+- Controller touchpad: a swipe left or right counts from 600 units on, not 900 (short ones did nothing); one still too
+  short is in knob.log: host.
+- CarPlay's route guidance (Apple Maps, Google Maps, AMap; not Waze): on a long route the cluster's and HUD's arrows ended
+  at the 65th turn till the next route, the lanes at the 17th junction with lanes. We had 64 and 16 places and the iPhone
+  numbers them over the whole route; now there are 512 of each, used again after that, and a route's end empties them.
+  A turn the iPhone names before it has sent it shows no arrow until it comes, then at once (it was a straight arrow, or
+  the last route's turn); a turn's message without its type no longer takes its street and angle away (found by BugTan
+  and logisk, issue 249): host.
+- Settings > Connections: the names of phones and USB devices in Chinese, Cyrillic, ... were "??" in iDrive's lists (the
+  web page had them right); now as iDrive's own Bluetooth page shows them, an emoji as a space (BugTan, issue 249): host,
+  emulator.
+- Logs: the installer's "Save logs" takes every session's log, not the last two. New in them: how often our last answer
+  was sent again when the iPhone ends a session; how strong the iPhone is heard, the rate we send at and failed
+  transfers (wifi.log, RTL8812BU sticks): host.
+- iDrive's popups over the phone's picture (Comfort / Sport) and the way back from them: the window server draws them at
+  the pace of our pictures, and pictures plus repeats came at 62 a second where the display does 60, so its queue filled
+  up and it stalled for up to 77 ms (car log). Now an even 59 a second: car (2026-12-24, 56 a second, no stall over 10 ms).
+- Cluster and HUD: when the car's network restarted while guiding (ignition off for a moment, the head unit still on),
+  the 6WB's cluster empties itself and we went on sending changes only, so the arrow and street stayed away till the
+  route ended. Everything is drawn again 3 s after the network is back, on a 6WA too: host, not tried in the car.
+  (a3f12f5d waited for a sign the car never gives and did nothing: car log, 2026-12-24.)
 - Android Auto with the phone also on the car's Bluetooth telephone: iDrive's call screen no longer shows for a few
   seconds when a call starts, Android Auto's picture stays in front while its page is brought back under it: host (the
   decision only), not tried in the car.
@@ -20,8 +133,23 @@ Settings > About shows it for each slot.
 - "Always resume playback when displaying the image" is off by default (its file is now `resume-back`, there when
   ticked; a ticked box of before has to be ticked again): host.
 - A selection page (the overlay's, the driver side's, ...) stays after a choice; BACK leaves it: not tried.
-- Settings: the box with a row's value is at the right edge of the page instead of the middle, with room for longer
-  names and values: seen on the emulator.
+- An empty device list (USB, Manage USB devices, Wireless) shows a grey "(no entries)" line in its place, on the web
+  page too: car (the line), host.
+- Wireless Android Auto ends when its phone is unticked in Settings > Connections > Wireless, as CarPlay does (it
+  went on until the phone left): host.
+- Installer: Uninstall removes a package from before the boot service at once (its loader reads no queued request:
+  it said queued, and after a restart nothing had happened; discussion 249). Over SSH only: installer test.
+- The device lists' checkboxes stand where iDrive's own checkbox rows have theirs again: the two settings for that are
+  read from the car's widget file, as the other numbers. Emulator.
+- A long BACK (or the menu entry) shows CarPlay / Android Auto at once again: the second in which the picture stays
+  behind iDrive's window is only for a popup that leaves; the 150 ms wait before a key goes to iDrive is out: emulator.
+- Settings: no widget setting of ours in the lists any more: those have other numbers on other software, and the rows
+  were unreadable on G14024I (BainHAMMER, discussion 249). A row with its value is the car's plain list, name and value
+  as two columns, no box; an option page's two-line rows are BMW's own row, by its name, where the car has it. Emulator.
+- The checkbox and the check mark of the lists are read from the car's own widget file (by the widgets' names), no
+  longer fixed numbers of one software. Emulator.
+- The see-through page (popups over the picture) takes its layer property from the car's own widget file as well: the
+  fixed number was this software's, and G14024I has another one. Emulator (the number read; no session there).
 - The Bluetooth services are not renewed in the same second the paired phones are asked for: an iPhone was turned down
   then and asked again only 3 s later: host.
 - Bluetooth: an answer that comes faster than the call returns is still taken as ours. It was lost, and Android Auto's
@@ -30,9 +158,9 @@ Settings > About shows it for each slot.
 - A call on iDrive's telephone 2 is seen too (connections `163` / `160`): Android Auto / CarPlay comes back over iDrive's
   call screen, and the phone's music pauses for the call, as with telephone 1: not tried in the car.
 
-### In short: what test/next has that the release 2026.12.14.48 does not
+### In short: what is new since 2026.12.14.48
 
-For testers. One line per change; the entries below this list have the details. After each line: **car** = seen
+One line per change; the entries below this list have the details. After each line: **car** = seen
 working in a car, **host** = tested on a PC only, **simulated** = drawn by the cluster simulator, which is fitted to
 photos of an F10's 6WB and HUD; neither was driven. Everything marked "off by default" changes nothing until it is
 switched on.
@@ -145,7 +273,7 @@ switched on.
   clears it: host (the recorded drive W1: every whole "Rerouting" / "Proceed to route" picture read so, the cards
   unchanged).
 - The AltScreen's card with an icon we do not know (Waze's destination flag) is no longer dropped: its distance and
-  street go to the cluster without an arrow, and its picture is kept as `snapshots/alt-NN.pgm` (at most 16) to be
+  street go to the cluster without an arrow, and its picture is kept as `snapshots/alt-NN.pgm` (at most 24) to be
   added as a known icon: host.
 - CarPlay over Wi-Fi: the knob turned fast no longer freezes and ends the session. While the iPhone has more than 4
   messages unanswered, turns are held and added up, then sent as one report when it has caught up (car 2026-12-19:
@@ -305,6 +433,10 @@ switched on.
 - Save logs also takes `wifi.log`, `iapgate.log`, the watchdog report and the newest freeze snapshots, and its ZIP
   appears under its name only when it is complete.
 - The current offered to the iPhone and its power updates are in the log; times on the cluster's arrow lines.
+- The logs can't fill the head unit's RAM disk any more (reported and first solved by simex31, PR 205): once half of
+  its 35 MB are used they are cut to 8 MB, a normal drive writes about 1 MB an hour. When a program keeps repeating an
+  error, its own log loses the middle. Persistent logs stay under 20 MB during a session too. `nbt-cluster.log` no
+  longer has two lines for every drawing command (573 of 586 KB on an hour's drive).
 
 **For people who build it**
 

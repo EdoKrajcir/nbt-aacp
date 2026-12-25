@@ -1,10 +1,10 @@
-# Test branch only: compiles the programs on Linux with NBTFoundry's toolchain (no QNX SDP, no car files, no secrets).
+# Test branches (test-foundry*) only: compiles the programs on Linux with NBTFoundry's toolchain (no QNX SDP, no car files, no secrets).
 # It shows whether the code compiles and links. It makes no installer: nothing from here belongs in a car.
 name: foundry compile check
 
 on:
   push:
-    branches: [test-foundry]
+    branches: ['test-foundry*']
   workflow_dispatch:
 
 concurrency:
@@ -44,6 +44,12 @@ jobs:
         run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends yasm
       - name: Compile
         run: python -u scripts/build_foundry.py
+      - name: Errors as annotations (readable without the log)
+        if: failure()
+        run: |
+          text=$(grep -E 'error:|undefined symbol|fatal' build/foundry/build.log | grep -v probe- | sort -u | head -n 25 | cut -c1-300 || true)
+          text=${text//'%'/'%25'}
+          echo "::error title=compile errors::${text//$'\n'/'%0A'}"
       - name: Build log
         if: always()
         uses: actions/upload-artifact@v6

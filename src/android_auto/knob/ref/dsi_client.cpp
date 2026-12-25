@@ -257,6 +257,7 @@ bool DsiClient::sendStream(uint32_t requestType, uint32_t requestId, const std::
     }
     int rc = g_s.streamSend(stream, -1);
     g_s.streamDtor(stream);
+    if (quiet_ && !rc) return true;
     if (requestType == 0x100u && !updateId)
         printf("[DsiClient] TX request id=0x%x payload=%u bytes -> send rc=%d\n",
                requestId, (unsigned)payload.size(), rc);
