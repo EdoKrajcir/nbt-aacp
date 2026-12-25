@@ -11,6 +11,14 @@ Settings > About shows it for each slot.
 - CarPlay call, Bluetooth off: a turn of the steering wheel's roller while it rang put iDrive's music list over Accept / Reject,
   and it stayed. On some cars we never heard of iDrive's own lists, because its device number there is below the ones we asked
   (201E). They are asked too now (found by bartekbilin, discussion 40): host.
+- Early NBT software (seen on an F31 of 02/2013): the controller, the source switch and the cluster stayed dead, because we
+  asked BMW's service for version 4.4 and it is 4.3 there (measured by Djanlu90, JayJay3071/nbt-android-auto #203). We ask
+  for 4.3 now; by BMW's own version check a 4.4 unit accepts that too: host.
+- Early NBT software (001_007_033, 2012): Android Auto refused every phone, because two BMW programs it wants out of the way
+  don't exist there (found in f20bmw2013's logs, JayJay3071/nbt-android-auto #269): host.
+- At night the phone's picture turned white when the ignition went off, as the car switches the lights off with it. It stays
+  dark till the next start now; lights off while driving counts after 2 s (found by KrIsKa7a, JayJay3071/nbt-android-auto
+  #262): host.
 
 ## 2026.12.25.154
 
