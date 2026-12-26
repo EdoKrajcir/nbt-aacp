@@ -265,7 +265,11 @@ netmask), `WL_LINK_DOWN` (reason), `WL_FRAME_TO_STACK` (an Ethernet frame from t
 Channel 36 (5180 MHz) by default, 20 MHz, 802.11a + HT (MCS 0..7, short GI), WMM. Beacons every 100 TU, DTIM 1.
 With the T3U, rtw88 and its firmware do what Linux does with the same stick: Tx power from the stick's calibration
 within the country's limits, the firmware's rate adaptation for frames to the iPhone, the access point's own EDCA as
-hostapd's defaults; the rest of this section is the T2U's.
+hostapd's defaults. Its chip encrypts and decrypts (CCMP), and takes bundles of up to 32 frames from the phone (A-MPDU, put
+back in order by `wifi_ap.c`; no A-MSDU inside them: `data_in` takes frames of 2400 bytes at most). Two empty files in
+`/var/opt/hmi/data/rw/NbtAndroidAutoRT/` turn that off again, for comparing: `wifi-no-hwcrypto` and `wifi-no-ampdu`. Log:
+`wifi: station ... joined, handshake done (ccmp=hw, ampdu-rx=on)`, and every 30 s `hw-ccmp` with the frames the chip did in /
+out and `ba` with those put in order / given up waiting for / that came twice. The rest of this section is the T2U's.
 Frames to the iPhone go at MCS 7 (OFDM 54 to a station without HT); management and EAPOL frames at 6 Mbit/s; the chip
 falls back to lower rates after failed tries. Aggregation is declined (ADDBA answered with status 37), so the iPhone
 sends single frames; A-MSDU is taken. Encryption is done by nbt_wifi (CCMP in software, Mbed TLS), not by the chip.
@@ -329,12 +333,12 @@ Commands (`%CAR%` from [WORKFLOW.md](WORKFLOW.md#ssh-shortcut); the head unit ha
 
 On a PC (WSL / Linux, gcc; the build lines are in the files' headers):
 
-- `src/wifi/test_wifi_host.c` (88 checks): WPA2 / CCMP against the IEEE 802.11i passphrase and PRF vectors, RFC 3394
+- `src/wifi/test_wifi_host.c` (103 checks): WPA2 / CCMP against the IEEE 802.11i passphrase and PRF vectors, RFC 3394
   key wrap and the IEEE 802.11 CCMP vector; the link records in random pieces; `wifi.conf` parsing and validation;
   DHCP (offer, ack with its options and checksums, a second station, NAK); the access point with a scripted iPhone:
   beacon contents, probe answers, authentication, association, the whole 4-way handshake against a supplicant written
   in the test (its own PTK and MIC, GTK unwrapped), CCMP data both ways, replay counters per TID, multicast under the
-  GTK, power save (TIM, PS-Poll, More Data), ADDBA declined, the silence and handshake timeouts, an association without
+  GTK, power save (TIM, PS-Poll, More Data), ADDBA declined and accepted, the frames put in order, the silence and handshake timeouts, an association without
   RSN refused.
 - `src/wifi/test_wifi_usb_host.c` (12 checks): `wifi_usb.c` against a pretend USB stack: 20000 transfers, each once and in
   order, the next read always with the stack before one is looked at; errors, refusals, the end with a read under way.
@@ -448,7 +452,7 @@ Not known yet:
   CarPlay (the telephone 30 s later): not seen yet.
 - Whether refusing `/dev/IAP1` to BMW's iPod driver affects anything else of the car's Bluetooth (phone, audio): not
   checked.
-- Throughput: single frames at MCS 7 without aggregation (about 30 Mbit/s of air time; the screen stream needs up to
+- Throughput (T2U): single frames at MCS 7 without aggregation (about 30 Mbit/s of air time; the screen stream needs up to
   15 Mbit/s); not measured.
 
 Still to test in the car: (2) boot without the stick, plug it in: the same without a reboot; unplug: the session ends

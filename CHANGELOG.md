@@ -47,6 +47,10 @@ seen in a car, "host" that it was only tested on a PC or in the emulator.
 - **Android Auto on a still screen stays.** TEL's phone list went after 5 s and left iDrive's empty page: the phone sends no
   new picture while nothing moves, and we took that for a phone that is gone (EdoKrajcir, #318): host (the cause
   seen in a car's log, F36, NBT_L15184A).
+- **RTL8812BU sticks (T3U, T3U Nano, MA30N): less work for the head unit.** The stick encrypts and decrypts by itself now, which
+  our program did on the CPU, and the phone may send up to 32 packets in one go (Metsavend, #308): car (Android Auto, F11,
+  MA30N, two drives of 40 minutes), CarPlay not driven yet. The files `wifi-no-hwcrypto` and `wifi-no-ampdu` in
+  `NbtAndroidAutoRT` switch either off.
 - **RTL8812BU sticks: every data packet to the phone is numbered now.** They all had number 0, so a phone may take one that is
   sent again for a duplicate and drop it (from Metsavend's #308): host.
 - **Wi-Fi sticks are read without gaps.** The next read is waiting before the last one is worked off, and a busy CarPlay

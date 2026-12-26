@@ -44,6 +44,7 @@
 #include "vin7.h"
 #include "wifi_ap.h"
 #include "wifi_conf.h"
+#include "wifi_crypto.h"
 #include "wifi_dhcp.h"
 #include "wifi_health.h"
 #include "wifi_link.h"
@@ -64,6 +65,14 @@ const struct wusb_id WUSB_IDS[] = {
 #define LAUNCHER_MS 5000
 /* the firmware: rtwn's, rtw88's (WUSB_IDS[].rtw88) */
 #define FIRMWARE_DIR "/var/opt/hmi/data/rw/NbtAndroidAutoRT/wifi-firmware/"
+#define WIFI_NO_AMPDU_FILE "/var/opt/hmi/data/rw/NbtAndroidAutoRT/wifi-no-ampdu"
+#define WIFI_NO_HWCRYPTO_FILE "/var/opt/hmi/data/rw/NbtAndroidAutoRT/wifi-no-hwcrypto"
+
+static int flag_off(const char* env_name, const char* path)
+{
+    const char* e = getenv(env_name);
+    return (e && e[0] == '1') || access(path, F_OK) == 0;
+}
 static const struct {
     const char* file;
     unsigned size;
@@ -370,8 +379,10 @@ static int ap_send(void* ctx, const unsigned char* f, unsigned n, int mgmt, int 
 {
     unsigned char b[RTWN_TX_DESC_SIZE + 2400];
     (void)ctx;
-    if (g_rtw88)
-        return rtw88_nbt_tx(f, n);   /* rate and guard interval: the firmware's rate adaptation */
+    if (g_rtw88) {
+        const int hw_enc = !mgmt && (f[1] & 0x40) && g_ap.sta.hw_ccmp;
+        return rtw88_nbt_tx(f, n, hw_enc);   /* rate and guard interval: the firmware's rate adaptation */
+    }
     if ((unsigned)g_sc.txdesc_len + n > sizeof(b) || g_sc.gone)
         return -1;
     rtwn_r21au_tx_desc(&g_sc, b, (int)n, mgmt, mcast, (uint8_t)rate, sgi);
@@ -421,7 +432,12 @@ static void ap_event(void* ctx, int ev, const unsigned char mac[6], unsigned arg
         else
             rtwn_r21au_media_status(&g_sc, 2, 1);   /* rtwn_newassoc(): the firmware's MSR report for its macid */
     } else if (ev == AP_CONNECTED) {
-        say("wifi: station %s joined, handshake done", mac_text(mac, m));
+        if (g_rtw88 && !flag_off("NBT_WIFI_NO_HWCRYPTO", WIFI_NO_HWCRYPTO_FILE)) {
+            if (!rtw88_nbt_set_keys(g_ap.sta.ptk + PTK_TK, g_ap.gtk))
+                g_ap.sta.hw_ccmp = 1;
+        }
+        say("wifi: station %s joined, handshake done (ccmp=%s, ampdu-rx=%s)", mac_text(mac, m),
+            g_ap.sta.hw_ccmp ? "hw" : "sw", g_ap.cfg.ampdu_rx ? "on" : "off");
         pthread_mutex_lock(&g_link_m);
         memcpy(g_sta_mac, mac, 6);
         g_sta_joined = 1;
@@ -493,11 +509,11 @@ static void beacon_enable(int on)
 static volatile int g_rx_run;
 static unsigned long long g_rx_transfers, g_rx_frames, g_rx_c2h;
 
-static void rx_frame(const unsigned char* f, unsigned n)
+static void rx_frame_ex(const unsigned char* f, unsigned n, int hw_decrypted)
 {
     ++g_rx_frames;
     pthread_mutex_lock(&g_ap_m);
-    ap_rx(&g_ap, f, n);
+    ap_rx_ex(&g_ap, f, n, hw_decrypted);
     pthread_mutex_unlock(&g_ap_m);
 }
 
@@ -507,7 +523,7 @@ static void* rx_thread(void* arg)
     (void)arg;
     before_others(20);
     while (g_rx_run && !g_sc.gone && !wusb_gone(g_usb) && !wusb_wedged(g_usb)) {
-        const int n = g_rtw88 ? rtw88_nbt_rx(rx_frame) : wusb_in(g_usb, b, sizeof(b), 500);
+        const int n = g_rtw88 ? rtw88_nbt_rx(rx_frame_ex) : wusb_in(g_usb, b, sizeof(b), 500);
         int at = 0;
         if (n < 0)
             break;
@@ -520,7 +536,7 @@ static void* rx_thread(void* arg)
             if (c2h)
                 ++g_rx_c2h;
             if (f)
-                rx_frame(f, (unsigned)flen);
+                rx_frame_ex(f, (unsigned)flen, 0);
             if (used <= 0)
                 break;
             at += used;
@@ -810,6 +826,8 @@ static int run(const struct wifi_conf* conf, const unsigned char* fw, unsigned f
         cfg.ht_2ss = 1;
         if (conf->channel == 36)
             cfg.ht_40 = 1;
+        if (!flag_off("NBT_WIFI_NO_AMPDU", WIFI_NO_AMPDU_FILE))
+            cfg.ampdu_rx = 1;
     }
     memset(&io, 0, sizeof(io));
     io.send = ap_send;
@@ -864,6 +882,10 @@ static int run(const struct wifi_conf* conf, const unsigned char* fw, unsigned f
             pthread_mutex_lock(&g_ap_m);
             ap_tick(&g_ap);
             pthread_mutex_unlock(&g_ap_m);
+        } else if (g_ap.sta.ba_active_mask) {
+            pthread_mutex_lock(&g_ap_m);
+            ap_ba_tick(&g_ap);
+            pthread_mutex_unlock(&g_ap_m);
         }
         if (g_beacon_dirty && t >= next_beacon) {
             if (wifi_health_beacon(&health, push_beacon() == 0)) {
@@ -878,7 +900,7 @@ static int run(const struct wifi_conf* conf, const unsigned char* fw, unsigned f
             say("wifi: beacons on again");
         }
         if (t >= next_stats) {
-            char air[80] = "";
+            char air[160] = "";
             unsigned most, dropped;
             next_stats = t + 30000;
             pthread_mutex_lock(&g_link_m);
@@ -890,8 +912,10 @@ static int run(const struct wifi_conf* conf, const unsigned char* fw, unsigned f
                 int dbm;
                 unsigned rate, failed;
                 rtw88_nbt_stats(&dbm, &rate, &failed);
-                snprintf(air, sizeof(air), "; heard at %d dBm, sent at %u Mbit/s, %u USB transfers failed", dbm, rate / 10,
-                         failed);
+                snprintf(air, sizeof(air),
+                         "; heard at %d dBm, sent at %u Mbit/s, %u USB fails; hw-ccmp %llu/%llu, ba %llu/%llu/%llu",
+                         dbm, rate / 10, failed, g_ap.sta.hw_rx_frames, g_ap.sta.hw_tx_frames, g_ap.sta.ba_reordered,
+                         g_ap.sta.ba_flushed, g_ap.sta.ba_dups);
             }
             /* the station's own frames and everything heard (a busy channel: others' beacons and data) */
             say("wifi: %llu transfers in, %llu frames (%llu management, %llu data, %llu other), %llu reports; station %s, "
@@ -925,6 +949,7 @@ static int run(const struct wifi_conf* conf, const unsigned char* fw, unsigned f
             b[6] = 0;
             b[7] = 1;
             link_send(WL_STA_LEFT, b, 8);
+            ap_free(&g_ap);
             memset(&g_ap.sta, 0, sizeof(g_ap.sta));
         }
         pthread_mutex_unlock(&g_ap_m);
@@ -938,6 +963,9 @@ static int run(const struct wifi_conf* conf, const unsigned char* fw, unsigned f
     pthread_join(rx, 0);
     rc = (health.usb_wedged || health.beacon_wedged) ? -1 : 0;
 out:
+    pthread_mutex_lock(&g_ap_m);
+    ap_free(&g_ap);
+    pthread_mutex_unlock(&g_ap_m);
     if (g_rtw88)
         rtw88_nbt_stop();
     else {
