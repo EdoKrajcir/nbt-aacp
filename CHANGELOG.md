@@ -24,6 +24,9 @@ seen in a car, "host" that it was only tested on a PC or in the emulator.
   up over it and stayed (found by bartekbilin, discussion 40): host.
 - **Reject in the cluster declines a CarPlay call.** It did nothing: our message to the iPhone had its two parameters the wrong
   way round (bartekbilin's log and logisk's hint, discussion 40): host.
+- **A 6WB retrofitted into a car still coded for a 6WA gets its arrows by itself.** iDrive's own navigation goes by the coding
+  (`KOMBI_AUFLOESUNG` in HU_NBT 3000) and never asks the cluster; ours follows it now, no `cluster-6wa` file needed (znaximus and
+  5yjd48s9v2-commits, discussion 156): host. Coding it to active gives the full 6WB layout.
 
 ### Early NBT software (2012, early 2013)
 
@@ -60,6 +63,20 @@ seen in a car, "host" that it was only tested on a PC or in the emulator.
   (zikson, #291): car (F10, NBT_O16255A, by eye, before the last clean-up of the code), reversing not driven.
 - **Night mode stays dark when the ignition goes off.** The phone's picture turned white, as the car switches its lights off
   then. Lights off while driving counts after 2 s (found by KrIsKa7a, JayJay3071/nbt-android-auto #262): host.
+- **CarPlay's picture is decrypted and converted where it arrived,** without two more copies of every frame: less memory and
+  less to do per picture (Westuuu, #215): host.
+- **The volume popup leaves no hole in the trip box or the FPS counter** when it moves or goes away (willytheazn, #185): host.
+
+### Installer and web page
+
+- **"Save diagnostic logs" takes personal data out of the zip:** street names, phone names and numbers, Wi-Fi names, addresses
+  and the VIN. `privacy.txt` in it lists the places; look through it before you post it all the same (Nagaraaa, #226, after an
+  idea of Kammelleon's): host. The logs downloaded from the web page are not covered.
+- **Cable pulled out or ignition off in the middle:** the installer says so and what to do, and no longer reports "removed" or
+  "saved" for something that was cut off (Nagaraaa, #227): host.
+- **USB sticks over 32 GB can be formatted** as FAT32, up to 2 TB, on Windows 11 24H2 and later (Metsavend, #246): tried on a
+  120 GB stick.
+- **The web page asks an iPhone for the password once,** not every few seconds (Metsavend, #247): car (F30, iPhone 16 Pro).
 
 ### Under the hood
 
@@ -68,6 +85,8 @@ seen in a car, "host" that it was only tested on a PC or in the emulator.
   program 50 % less: host.
 - **Uninstall leaves HU Tool's `srm.cfg` alone,** the file that opens SSH on port 31. It only deletes our own now (found by
   buzzer, discussion 294): host.
+- **Android Auto's log is about two thirds smaller:** pings, navigation and voice frames are logged now and then, not every
+  one, so the start of a session stays in it longer (willytheazn, #183): host.
 - **Save logs:** `overview.txt` lists the CPU time of every thread.
 
 ## 2026.12.25.154
