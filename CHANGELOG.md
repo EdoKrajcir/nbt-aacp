@@ -44,6 +44,9 @@ seen in a car, "host" that it was only tested on a PC or in the emulator.
   them, with or without a phone (logisk): car (F10, wireless CarPlay), Android Auto not driven yet. The first try in that F10
   stayed black for 18 s, as the camera was closed again at once; the phone is asked for a new picture then too: host.
 
+- **From one camera to the next:** rear camera, side cameras, rear camera again, and closing it left you on iDrive's own page.
+  The second one forgot that CarPlay or Android Auto was under the first (found by harryberlin, discussion 230): host.
+
 ### Phone and Wi-Fi
 
 - **Two more Wi-Fi sticks: TP-Link Archer T2U v3 and T2U Plus.** The same chip as the T2U Nano (Dess1e, #242; S1rWellingt0n,
