@@ -1225,6 +1225,18 @@ static int aa_phone_age(void)
     return (int)(now - st.st_mtime);
 }
 
+/* NBT_AA_WIRELESS_SESSION: whose phone, whole or not at all */
+static void wireless_session_file(const char* addr)
+{
+    FILE* f = fopen(NBT_AA_WIRELESS_SESSION ".tmp", "w");
+    int ok;
+    if (!f)
+        return;
+    ok = fprintf(f, "%s\n", addr) > 0;
+    if (fclose(f) || !ok || rename(NBT_AA_WIRELESS_SESSION ".tmp", NBT_AA_WIRELESS_SESSION))
+        unlink(NBT_AA_WIRELESS_SESSION ".tmp");
+}
+
 static long long g_wifi_next;   /* nbt_wifi may be started (again) from then on; 0 = not started yet */
 
 static void nbt_wifi_up(Child* wifi)
@@ -1756,6 +1768,7 @@ int main(int argc, char** argv)
                WIFI_STICK_PRODUCT2, WIFI_STICK_T3U_NANO);
     unlink(WIFI_SOCKET);
     unlink(NBT_AA_PHONE);
+    unlink(NBT_AA_WIRELESS_SESSION);
 
     /* ---- processes that run for the whole service life ---- */
     if (live) {
@@ -1869,11 +1882,13 @@ int main(int argc, char** argv)
         if (g_local_wifi && local_source(type)) {
             const int onboard = g_onboard;
             const int wifi_aa = access(NBT_AA_PHONE, F_OK) == 0;   /* else nbt_carplay, which waits */
+            int came = 1;   /* the Android phone is connected and nbt_knob knows (NBT_AA_WIRELESS_SESSION) */
             int aa_came = 0, waited = 0;   /* waited: nbt_carplay has said that it waits */
             sess_bt[0] = '\0';
             if (wifi_aa) {   /* whose phone (nbt_btlink): before oneplus_native removes the file */
                 FILE* pf = fopen(NBT_AA_PHONE, "r");
                 char first[8];
+                came = 0;
                 if (pf) {
                     if (!fgets(first, sizeof(first), pf) || !fgets(sess_bt, sizeof(sess_bt), pf))
                         sess_bt[0] = '\0';
@@ -1918,6 +1933,13 @@ int main(int argc, char** argv)
                 next_poll = ms() + 2000;
                 while (!stopping && alive(&capture) && alive(&ndec)) {
                     usleep(200000);
+                    if (!came && access(NBT_AA_PHONE, F_OK) != 0) {   /* oneplus_native removed it: the phone came */
+                        came = 1;
+                        if (sess_bt[0])
+                            wireless_session_file(sess_bt);
+                        else
+                            printf("[native] local wireless AA: the phone's Bluetooth address is not known\n");
+                    }
                     if (sess_bt[0] && !nbt_bt_on(NBT_BT_DIR, sess_bt)) {
                         printf("[native] the phone was unticked for wireless: session %u ended\n", session);
                         break;
@@ -1941,6 +1963,7 @@ int main(int argc, char** argv)
                     }
                     keep_reported(session);
                 }
+                unlink(NBT_AA_WIRELESS_SESSION);
                 report("draining", session);
                 end(&capture);
                 unlink(NBT_AA_PHONE);

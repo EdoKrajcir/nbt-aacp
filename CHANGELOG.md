@@ -57,6 +57,11 @@ seen in a car, "host" that it was only tested on a PC or in the emulator.
 - **Calls with Android Auto: the phone is told the car's Bluetooth address,** so it connects its hands-free link and the call
   plays in the car, not on the phone. The phone has to be paired with the car. `aa-calls-off` switches it off (from
   NBT-AAD): host.
+- **Android Auto over Wi-Fi: the phone is also connected as the car's telephone.** After a restart of the NBT a Galaxy S24
+  sometimes connected for its audio only, and a call then played on the phone. 10 s into the session the car is asked
+  whether a phone is its telephone; if none is, the session's own phone is connected, five tries 15 s apart. Not during a
+  call or another Bluetooth request, and a phone that is the telephone already stays. `aa-calls-off` switches this off
+  too: host.
 - **Android Auto over Wi-Fi with "Use the car's GPS": a phone that is gone is noticed** after 15 s. The position sent every
   second started the wait again each time, so its last picture stayed (from NBT-AAD, Tom Pryor): host.
 - Android Auto: leftovers of an unfinished message no longer get into the next one, and messages over 16 KB go out in parts
