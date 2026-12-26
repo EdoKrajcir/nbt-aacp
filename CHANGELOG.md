@@ -20,6 +20,8 @@ seen in a car, "host" that it was only tested on a PC or in the emulator.
   by T3GGS, discussion 287): host. T3GGS put 0102 in by hand and has both lists: car (X3 F25).
 - **Wireless CarPlay: the arrow no longer goes away 60 s after the start,** for up to 5 s, and iDrive's recent calls,
   favourites and song are no longer wiped with it (found in tofandao-stack's log, #304): host.
+- **Next / previous in the cluster's and HUD's track list no longer shows the old song's title.** The list keeps "..." until the
+  phone names the new song (5 s at most, 1.5 s for previous, which often starts the same song again): host.
 - **Roller on the steering wheel while a CarPlay call rings, Bluetooth off:** Accept / Reject stays. iDrive's music list came
   up over it and stayed (found by bartekbilin, discussion 40): host.
 - **Reject in the cluster declines a CarPlay call.** It did nothing: our message to the iPhone had its two parameters the wrong
