@@ -16,6 +16,12 @@ seen in a car, "host" that it was only tested on a PC or in the emulator.
   `cluster-f15-hud-off` and `guidance-active-off` switch the new part off (logisk, #304): car (F10 and X3 F25 with
   the full 6WA, F32 with the right half one, no files set).
 - **Full 6WA: the speed limit and the alert moved left of the arrow.** A right turn went through them (logisk, #304): host.
+- **Android Auto: no big turn arrow for a moment when the next turn is still far.** The phone sends a turn and its distance
+  one after the other, and the new turn was drawn with the old one's last metres. It now waits for its own distance, 1.5 s
+  at most: host.
+- **New option: Navigation > Prefer top-down view of roundabouts** (off by default). On a 6WA and its head-up display a near
+  roundabout is drawn from above with your way through it, instead of a ring with the exit's number, when the phone sends
+  the exit's angle: host.
 - **Trip data, recent calls and favourites also show in cars whose cluster sits at MOST address 0102** instead of 0101 (found
   by T3GGS, discussion 287): host. T3GGS put 0102 in by hand and has both lists: car (X3 F25).
 - **Wireless CarPlay: the arrow no longer goes away 60 s after the start,** for up to 5 s, and iDrive's recent calls,
