@@ -125,6 +125,7 @@
 #include "panel_keys.hpp"
 #include "source_restore.hpp"
 #include "motion_feed.hpp"
+#include "wheel_speed.hpp"
 #include "bt_start.hpp"
 #include "ctrl_sources.hpp"
 #include "bt_user.hpp"
@@ -4282,13 +4283,55 @@ bool g_motionOn = false;
 pthread_mutex_t g_motionMx = PTHREAD_MUTEX_INITIALIZER;
 motion::Feed g_motion;
 unsigned g_motionNew = 0;   // kinds heard for the first time, for the main loop's log
+// The speed for Android Auto (wheel_speed.hpp), through the same tap, on unless NBT_CAR_SENSORS=0: written to
+// /fs/ram3/nbt-aa-speed at each new value while an Android Auto session wants it (nbt-aa-speed-want, aa_video_capture.cpp).
+// The parking brake goes to /fs/ram3/nbt-aa-brake (0 / 1) at each change, session or not: the car says it only then.
+bool g_speedOn = false;
+wheelspeed::Feed g_speed = {0, 0, false, false, 0};
 
 void onMotionTap(const nbt::most::View& m, nbt::most::MsgClass c, void*) {
     if (m.fblock != 0x05 || m.inst != 0x00 || m.op != nbt::most::kOpStatus ||
         (c != nbt::most::kNormal && c != nbt::most::kNoInfo)) return;
     pthread_mutex_lock(&g_motionMx);
-    if (motion::take(g_motion, m.fkt, m.src, m.dst, m.data, m.len, nowMs())) g_motionNew |= 1u << motion::kindOf(m.fkt);
+    if (g_speedOn) wheelspeed::take(g_speed, m.fkt, m.data, m.len, nowMs());
+    if (g_motionOn && motion::take(g_motion, m.fkt, m.src, m.dst, m.data, m.len, nowMs())) g_motionNew |= 1u << motion::kindOf(m.fkt);
     pthread_mutex_unlock(&g_motionMx);
+}
+
+bool ramFile(const char* path, const char* text) {   // whole: a new file, then renamed
+    char tmp[64];
+    snprintf(tmp, sizeof(tmp), "%s.new", path);
+    const int fd = open(tmp, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+    if (fd < 0) return false;
+    const bool ok = write(fd, text, strlen(text)) == (ssize_t)strlen(text);
+    close(fd);
+    return ok && rename(tmp, path) == 0;
+}
+
+void speedIfNeeded() {
+    static long long next = 0;
+    static bool said = false;
+    static int brake = 0;
+    const long long now = nowMs();
+    if (!g_speedOn || now < next) return;
+    next = now + 100;
+    pthread_mutex_lock(&g_motionMx);
+    const wheelspeed::Feed f = g_speed;
+    g_speed.fresh = false;
+    pthread_mutex_unlock(&g_motionMx);
+    if (f.brake != brake) {
+        if (!brake) printf("[Motion] MOST 05/00: parking brake CB5 is there\n");
+        if (ramFile("/fs/ram3/nbt-aa-brake", f.brake == 2 ? "1\n" : "0\n")) brake = f.brake;
+    }
+    if (!f.fresh) return;
+    if (!said) {
+        said = true;
+        printf("[Motion] MOST 05/00: speed 621 is there\n");
+    }
+    if (access("/fs/ram3/nbt-aa-speed-want", F_OK) != 0) return;
+    char b[48];
+    snprintf(b, sizeof(b), "%lld %ld\n", f.ms, f.mmS);
+    ramFile("/fs/ram3/nbt-aa-speed", b);
 }
 
 void motionIfNeeded() {
@@ -4478,9 +4521,11 @@ int main(int argc, char** argv) {
     if (!trace) unlink("/fs/ram3/nbt-aa-call");
     if (trace && !most.setTap(&onTap, NULL)) return 3;
     if (const char* v = getenv("NBT_CAR_GPS")) g_motionOn = !trace && !strcmp(v, "1");
-    if (g_motionOn && !most.setTap(&onMotionTap, NULL)) {
-        g_motionOn = false;
-        printf("[Motion] no message tap: no wheel counters or yaw rate for CarPlay\n");
+    const char* sensors = getenv("NBT_CAR_SENSORS");
+    g_speedOn = !trace && !(sensors && !strcmp(sensors, "0"));
+    if ((g_motionOn || g_speedOn) && !most.setTap(&onMotionTap, NULL)) {
+        g_motionOn = g_speedOn = false;
+        printf("[Motion] no message tap: no wheel counters or yaw rate for CarPlay, no wheel speed for Android Auto\n");
     }
     // iDrive's current screen, for the redirected keys (see g_scr)
     if (!trace && (!most.addRoute(0xCF, nbt::most::kAny, nbt::most::kAny, nbt::most::kAny, &onScrStatus, NULL) ||
@@ -4581,6 +4626,7 @@ int main(int argc, char** argv) {
         if (!trace) callSourceIfNeeded(most);
         callIfNeeded();
         motionIfNeeded();
+        speedIfNeeded();
         clock_gettime(CLOCK_MONOTONIC, &t);
         long el = (long)(t.tv_sec - t0.tv_sec);
         if (seconds && el >= seconds) break;

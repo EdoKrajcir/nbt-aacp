@@ -90,7 +90,7 @@ Turn arrows come from **Apple Maps, Google Maps, Waze and Yandex** on CarPlay, a
 **Seen working in:** F01, F02, F06, F07, F10, F11, F13, F15, F16, F18, F20, F22, F25, F26, F30, F31, F32, F33, F34, F35, F36,
 F45, F80, F82, F85, the i3 (I01) and the MINI F56. Yours isn't in the list? With the original NBT it most likely works too.
 
-**Australian cars** show the picture only in Park for now ([discussion 15](../../discussions/15)).
+**Australian and Hong Kong cars** show the picture only in Park, unless you tick System → Developer Options → **Bypass AU/HK app speed-lock** and restart ([discussion 320](../../discussions/320)).
 
 [![All 133 owner reports](https://img.shields.io/badge/All%20133%20owner%20reports-0a84ff?style=for-the-badge)](docs/COMPATIBILITY.md)
 [![Add yours](https://img.shields.io/badge/Add%20yours-2ea44f?style=for-the-badge)](../../discussions/new?category=compatibility-reports)
@@ -100,7 +100,7 @@ F45, F80, F82, F85, the i3 (I01) and the MINI F56. Yours isn't in the list? With
 
 Only for wireless. With a cable, skip this.
 
-### Buy one of these four
+### Buy one of these six
 
 | Works? | Adapter | USB ID | |
 |:---:|---|:---:|---|
@@ -108,21 +108,23 @@ Only for wireless. With a cable, skip this.
 | ![works](https://img.shields.io/badge/works-2ea44f?style=flat-square) | **TP-Link Archer T3U Nano** | `2357:012e` | Fast and tiny |
 | ![works](https://img.shields.io/badge/works-2ea44f?style=flat-square) | **Mercusys MA30N** | `2c4e:010a` | Fast and tiny |
 | ![works](https://img.shields.io/badge/works-2ea44f?style=flat-square) | **TP-Link Archer T2U Nano** | `2357:011e` | Slower but enough, tiny, the one most people here use |
+| ![works](https://img.shields.io/badge/works-2ea44f?style=flat-square) | **TP-Link Archer T2U v3** | `2357:011f` | The same chip as the T2U Nano |
+| ![works](https://img.shields.io/badge/works-2ea44f?style=flat-square) | **TP-Link Archer T2U Plus** | `2357:0120` | The same chip as the T2U Nano, with an antenna |
 
-All four do CarPlay and Android Auto. Plug it into the car's USB port and leave it there. No driver to install.
+All six do CarPlay and Android Auto. Plug it into the car's USB port and leave it there. No driver to install.
 
 ### Don't buy these
 
 | Works? | Adapter | Why |
 |:---:|---|---|
-| ![no](https://img.shields.io/badge/no-cf222e?style=flat-square) | TP-Link Archer **T2U**, **T2U v3**, **T2U Plus**, **T3U Plus** | They only look alike: another USB ID, not recognised. The T2U v3 is [being worked on](../../pull/242) |
+| ![no](https://img.shields.io/badge/no-cf222e?style=flat-square) | TP-Link Archer **T2U**, **T3U Plus** | They only look alike: another USB ID, not recognised |
 | ![no](https://img.shields.io/badge/no-cf222e?style=flat-square) | TP-Link **TX10UB Nano**, **T600UB Nano**, **TL-WN823N**, **TX1U** | Another chip, no driver. The TL-WN823N is [being tried](../../pull/237) |
 | ![no](https://img.shields.io/badge/no-cf222e?style=flat-square) | Cheap 2.4 GHz "b/g/n" sticks | Another chip, no driver |
 | ![no](https://img.shields.io/badge/no-cf222e?style=flat-square) | Carlinkit, Ottocast, Keetec and other **"wireless CarPlay" boxes** | CarPlay can't work through them on an NBT. [Some work for Android Auto](docs/WIRELESS.md#wired-to-wireless-adapters) |
 
 > [!TIP]
 > **Not sure which one you have?** Makers change the chip without changing the name. Plug it into a Windows PC: Device Manager →
-> the adapter → Properties → Details → **Hardware Ids**. It has to show one of the four IDs, for example `USB\VID_2357&PID_012D`.
+> the adapter → Properties → Details → **Hardware Ids**. It has to show one of the six IDs, for example `USB\VID_2357&PID_012D`.
 
 **No adapter at all?** Then the NBT's own Wi-Fi is used. It needs the car's Wi-Fi antenna, which many cars don't have, and is
 slower. Setting it up, and what to do when it doesn't connect: **[docs/WIRELESS.md](docs/WIRELESS.md)**.
@@ -152,7 +154,7 @@ slower. Setting it up, and what to do when it doesn't connect: **[docs/WIRELESS.
   [Python version](installer/README.md#without-the-app-windows-macos-linux).
 - **REMOTE_HMI and TERMINAL_UI active in the HU_NBT coding**, with E-Sys or any other coding tool. Not coded? Tick **Install with
   SRM (without REMOTE_HMI coding)** in the installer instead ([new too](docs/SRM.md)).
-- **A good, short USB data cable** for the phone, or [one of the four adapters](#wi-fi-adapters).
+- **A good, short USB data cable** for the phone, or [one of the six adapters](#wi-fi-adapters).
 - **For the USB stick way:** a stick you can erase (FAT32).
 - **For the network way:** an ENET cable to the OBD port, and **SSH root access** to the NBT. Unlock it once with
   FeatureInstaller and a feature code, with a USB file made by HU Tool, or through the
@@ -254,7 +256,7 @@ Hold <kbd>BACK</kbd> → press <kbd>OPTION</kbd> → **Settings**. The ones most
 ### Known limitations
 
 - **NBT software of 2012:** no music from the phone, and the controller needs a change by hand.
-- **Australian cars:** the picture shows only in Park.
+- **Australian and Hong Kong cars:** the picture shows only in Park until **Bypass AU/HK app speed-lock** (Developer Options) is ticked.
 - **"Wireless CarPlay" boxes don't work:** they need a USB role switch the NBT can't do.
 - **Rear-seat entertainment:** leave Playback method on Automatic. On Legacy (F6) the rear gets no sound from the phone, and one F02
   had no music in front either.
