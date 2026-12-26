@@ -123,6 +123,7 @@
 #include "log_stamp.hpp"
 #include "call_after_ring.hpp"
 #include "panel_keys.hpp"
+#include "title_wait.hpp"
 #include "source_restore.hpp"
 #include "motion_feed.hpp"
 #include "wheel_speed.hpp"
@@ -4113,7 +4114,13 @@ std::string nowTitle() {
 // the title as the track list shows it: "|| " before it while paused (user 2026-12-04; the cluster's font has no
 // play / pause signs, car 2026-12-04: ASCII is safe), nothing while playing; /fs/ram3/nbt-aa-media (2 playing,
 // 3 paused) comes from either phone. A change of either redraws the list (step).
-std::string shownTitle() { return (mediaState() == 3 ? "|| " : "") + nowTitle(); }
+// After a skip from the list "..." until the phone names the new song, not the old one (title_wait.hpp).
+titlewait::Wait g_titleWait;
+std::string shownTitle() {
+    const std::string t = nowTitle();
+    if (titlewait::waiting(g_titleWait, t, nowMs())) return titlewait::kText;
+    return (mediaState() == 3 ? "|| " : "") + t;
+}
 // a track list can be shown: a session runs and its title comes (CarPlay always; Android Auto once the phone has sent
 // a title: before that, and with a phone that sends none, the roller keeps its keys)
 bool trackList() {
@@ -4133,6 +4140,15 @@ void mediaKey(unsigned key, const char* what) {
     if (!key) return;
     wheelKeyLine(key, 1, what);
     wheelKeyLine(key, 0, what);
+}
+
+// next / previous in the track list: the old title goes from it at once
+void skipTrack(nbt::most::Client& most, bool next) {
+    titlewait::skipped(g_titleWait, nowTitle(), next, nowMs());   // before the key: the title of the song left
+    mediaKey(next ? 87 : 88, next ? "CLUSTER_NEXT" : "CLUSTER_PREVIOUS");
+    mediaList(g_cur.focus);
+    show(most, "skip");
+    if (!g_hmiHeard) g_cur.againAt = nowMs() + kAgainMs;   // over the HMI's own, as in onTurn
 }
 
 // --- overlay menu ---
@@ -4203,8 +4219,7 @@ void act(nbt::most::Client& most, const std::string& a) {
     else if (a == "redial") { command("redial"); close(most, "redial"); }
     else if (a == "phoneapp") { telPhoneApp("CLUSTER"); close(most, "Phone app"); }
     else if (!a.compare(0, 5, "dial ")) { command(a); close(most, "dialling"); }
-    else if (a == "prev") mediaKey(88, "CLUSTER_PREVIOUS");
-    else if (a == "next") mediaKey(87, "CLUSTER_NEXT");
+    else if (a == "prev" || a == "next") skipTrack(most, a == "next");
     else if (a == "playpause") mediaKey(g_wheelPush, "CLUSTER_PLAY_PAUSE");
     else if (a == "avg") {
         const char* const file = "/fs/ram3/nbt-aa-avgspeed";
@@ -4386,7 +4401,7 @@ void step(nbt::most::Client& most) {
         return;
     }
     if (g_cur.until && now >= g_cur.until) { close(most, "time"); return; }
-    if (g_cur.kind == kMedia && now - g_titlePollMs >= 300) {
+    if (g_cur.kind == kMedia && now - g_titlePollMs >= (g_titleWait.until ? 100 : 300)) {
         g_titlePollMs = now;
         if (shownTitle() != g_title) {
             const long long until = g_cur.until;
