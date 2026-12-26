@@ -928,6 +928,10 @@ long long g_btSentMs = 0, g_btNextMs = 0;
 unsigned g_btCdHandle = 0;            // under g_btMx: our pending request (0 = none)
 int g_btCdResult = 0;                 // under g_btMx: 1 done, -1 refused, 0 waiting
 bool g_btCdWant = false;              // main thread: a request still to be done
+unsigned g_clHandle = 0;              // under g_btMx: the call link's request (callLinkIfNeeded), 0 = none or answered
+long long g_clOtherMs = -100000;      // under g_btMx: someone else's (iDrive's menu) last connect / disconnect / selection
+uint8_t g_clDropped[6];               // under g_btMx: the phone it disconnected
+bool g_clDrop = false;                // under g_btMx: ... since the call link last looked
 unsigned g_btCdFkt = 0, g_btCdMask = 0;   // the profile: 1 telephone, 2 additional telephone, 3 audio (see above)
 unsigned g_btCdThen = 0;
 bool g_btCdReclaim = false;           // main thread: C12 (profile 3) to free /dev/IAP1 from io-fs-media, then C11 (3)
@@ -1141,6 +1145,13 @@ void onBtUnit(const nbt::most::View& m, void*) {
         g_btUnit = m.src;
         g_btUnitKnown = true;
     }
+    if (m.op == 0x6 && (m.fkt == 0xC11 || m.fkt == 0xC12 || m.fkt == 0xC13) && m.len >= 8 && g_selfDev &&
+        m.src != g_selfDev) {   // someone else's request (iDrive's menu): the call link keeps away (callLinkIfNeeded)
+        pthread_mutex_lock(&g_btMx);
+        g_clOtherMs = nowMs();
+        if (m.fkt == 0xC12) { memcpy(g_clDropped, m.data + 2, 6); g_clDrop = true; }
+        pthread_mutex_unlock(&g_btMx);
+    }
     if (m.op == 0x6 && m.fkt == 0xC13 && m.len >= 9 && g_selfDev && m.src != g_selfDev) {   // iDrive's own (see kBtUser)
         pthread_mutex_lock(&g_btMx);
         memcpy(g_btUserAddr, m.data + 2, 6);
@@ -1190,6 +1201,11 @@ void onBtUnit(const nbt::most::View& m, void*) {
         handle = (unsigned)m.data[0] << 8 | m.data[1];
         ours = g_btCdHandle && handle == g_btCdHandle && g_btCdResult == 0;
         if (ours) g_btCdResult = m.op == 0xD ? 1 : -1;
+        if (g_clHandle && handle == g_clHandle) {   // the call link's own: without the address
+            g_clHandle = 0;
+            printf("[BT] call link: request %04X: %s, last byte %02x\n", handle, m.op == 0xD ? "done" : "refused",
+                   m.data[m.len - 1]);
+        }
     }
     pthread_mutex_unlock(&g_btMx);
     if (!ours) return;
@@ -2533,6 +2549,134 @@ void telAsk(nbt::most::Client& most) {
         printf("[Tel] Get 50/%02X PhoneConnectionStatus -> %04X: %s\n", inst, g_telUnit, ok ? "sent" : "FAILED");
     }
 }
+// Wireless Android Auto's calls (bt_start.hpp, callStep): 10 s after the session's phone has connected, the car is asked
+// whether a phone is its telephone; if none is, BTDConnectAs 1 (telephone) for the session's own phone, never another's,
+// five times at most, 15 s apart, the car asked again before each. Its own single request, not btCdQueue: that one
+// repeats for 3 min and is CarPlay's. The address: NBT_AA_WIRELESS_SESSION, there only during a wireless Android Auto
+// session (not CarPlay's, not the cable's). A phone whose telephone is unticked in iDrive's device menu, or that the menu
+// disconnects meanwhile, is left alone. PhoneConnectionStatus has no address: "connected" may be another phone, which
+// stays. A call on the phone's own earpiece is not seen by the car. NBT_AA_CALLS=0 (aa-calls-off) off. Never logs an
+// address, only its last two bytes. Profile 1 as the telephone is not confirmed in a car yet.
+bool wirelessAaPhone(uint8_t a[6]) {
+    char t[32] = "";
+    FILE* f = fopen(NBT_AA_WIRELESS_SESSION, "r");
+    if (!f) return false;
+    if (!fgets(t, sizeof(t), f)) t[0] = 0;
+    fclose(f);
+    if (strspn(t, "0123456789abcdef") != 12) return false;
+    unsigned any = 0;
+    for (int i = 0; i < 6; ++i) {
+        const char h[3] = { t[2 * i], t[2 * i + 1], 0 };
+        a[i] = (uint8_t)strtoul(h, 0, 16);
+        any |= a[i];
+    }
+    return any != 0 && sessionRunning() && !carPlaySession();
+}
+// the car's last device list says the phone's telephone is unticked (no list, not in it or not sensible: no)
+bool btTelephoneOff(const uint8_t a[6]) {
+    bool off = false;
+    pthread_mutex_lock(&g_btMx);
+    for (size_t i = 0; i + 12 <= g_btList.size(); ++i)
+        if (!memcmp(&g_btList[i], a, 6)) {
+            const unsigned sel = btSaneSel((unsigned)g_btList[i + 10] << 8 | g_btList[i + 11]);
+            off = sel && !(sel & 0x11);
+            break;
+        }
+    pthread_mutex_unlock(&g_btMx);
+    return off;
+}
+// main thread, every loop
+void callLinkIfNeeded(nbt::most::Client& most) {
+    static long long next = 0;
+    static bool on = false;
+    static uint8_t phone[6];
+    static btstart::CallLink link;
+    static const char* said = 0;   // why it waits, logged once
+    const long long now = nowMs();
+    if (now < next) return;
+    next = now + 200;
+    uint8_t a[6];
+    if (!wirelessAaPhone(a)) {
+        if (on && !link.over) printf("[BT] call link: the session ended after %d requests\n", link.tries);
+        on = false;
+        return;
+    }
+    if (!on || memcmp(a, phone, 6)) {
+        on = true;
+        said = 0;
+        memcpy(phone, a, 6);
+        btstart::callStart(link, now);
+        pthread_mutex_lock(&g_btMx);
+        g_clDrop = false;
+        g_clHandle = 0;
+        pthread_mutex_unlock(&g_btMx);
+        printf("[BT] call link: wireless Android Auto with ..:%02x:%02x: is a phone the car's telephone? asked in 10 s\n",
+               a[4], a[5]);
+    }
+    if (link.over) return;
+    pthread_mutex_lock(&g_btMx);
+    const bool dropped = g_clDrop && !memcmp(g_clDropped, phone, 6);
+    const bool request = g_btHandle || g_btCdHandle || now - g_clOtherMs < 15000;
+    const bool seen = g_btUnitSeen;
+    pthread_mutex_unlock(&g_btMx);
+    if (dropped) {
+        printf("[BT] call link: ..:%02x:%02x was disconnected in iDrive: left alone\n", a[4], a[5]);
+        link.over = true;
+        return;
+    }
+    const bool call = g_bmwMicBusy || access("/fs/ram3/nbt-aa-call", F_OK) == 0 || access(kPhoneCall, F_OK) == 0;
+    // the start's selection (g_btOn) counts once its wait is over, not for the 20 s or 1 min before
+    const bool other = request || g_btCdWant || g_btCdReclaim || g_btEnsureAt || g_btOff || g_btHoldAskMs ||
+                       (g_btOn && now >= g_btOnHoldUntil) || access(kBtWait, F_OK) == 0;
+    const bool down = most.state() != nbt::most::kUp || !seen || access("/fs/ram3/nbt-aa-hmi-down", F_OK) == 0;
+    const char* why = call ? "a call" : other ? "another Bluetooth request" : down ? "the car's Bluetooth is not up" : 0;
+    if (now >= link.next && why != said) {
+        if (why) printf("[BT] call link: waits: %s\n", why);
+        said = why;
+    }
+    bool known = false;
+    const bool connected = carPhoneConnected(&known);
+    known = known && (g_telConn[1] >= 0 || g_telConn[2] >= 0);   // two errors say nothing
+    switch (btstart::callStep(link, now, why != 0, known, connected)) {
+    case btstart::kCallWait:
+        break;
+    case btstart::kCallAsk:
+        telAsk(most);
+        break;
+    case btstart::kCallConnected:
+        printf("[BT] call link: a phone is the car's telephone (after %d requests): done\n", link.tries);
+        break;
+    case btstart::kCallFailed:
+        printf("[BT] call link: no phone is the car's telephone after %d requests: given up for this session\n", link.tries);
+        break;
+    case btstart::kCallSilent:
+        printf("[BT] call link: the car does not say whether a phone is its telephone: nothing sent, %s\n",
+               link.over ? "given up for this session" : "asked again in 15 s");
+        break;
+    case btstart::kCallSend: {
+        if (btTelephoneOff(phone)) {
+            printf("[BT] call link: ..:%02x:%02x has its telephone unticked in iDrive: not connected\n", a[4], a[5]);
+            link.over = true;
+            break;
+        }
+        const unsigned handle = btNextHandle();
+        nbt::most::Msg m;
+        m.txType = 0; m.varTag = 1; m.varVal = 0; m.hdrTag = 0xFFFFu;
+        m.dst = (uint16_t)g_btUnit; m.src = (uint16_t)most.deviceId(); m.fblock = 0x54; m.inst = 0x00; m.fkt = 0xC11;
+        m.opType = 0x6;
+        const uint8_t d[9] = { (uint8_t)(handle >> 8), (uint8_t)handle, a[0], a[1], a[2], a[3], a[4], a[5], 0x01 };
+        m.data.assign(d, d + 9);
+        pthread_mutex_lock(&g_btMx);
+        g_clHandle = handle;
+        pthread_mutex_unlock(&g_btMx);
+        const bool ok = most.send(m);
+        printf("[BT] call link: no phone is the car's telephone: ..:%02x:%02x BTDConnectAs 01, request %04X (%d of %d): %s\n",
+               a[4], a[5], handle, link.tries, btstart::kCallMaxTries, ok ? "sent" : "FAILED");
+        break;
+    }
+    }
+}
+
 // 1 only over CarPlay, 0 a phone is connected to the car's telephone, -1 not known (yet)
 int telCpOnly() {
     const int a = g_telConn[1], b = g_telConn[2];
@@ -4470,6 +4614,8 @@ int main(int argc, char** argv) {
         printf("[Knob] no room for the Bluetooth result route\n");
         g_btAudio = false;
     }
+    const char* calls = getenv("NBT_AA_CALLS");
+    const bool callLink = !trace && g_btAudio && !(calls && !strcmp(calls, "0"));   // callLinkIfNeeded
     if (g_btAudio && readBtAddr(kBtRestore, g_btOnAddr, &g_btOnSel)) {   // Audio may still be off from before
         g_btOn = true;
         {
@@ -4619,6 +4765,7 @@ int main(int argc, char** argv) {
         if (!trace && g_btAudio) btWaitIfNeeded();
         if (!trace && g_btAudio) btEnsureIfNeeded(most);
         if (!trace && g_btAudio) btCdIfNeeded(most);
+        if (callLink) callLinkIfNeeded(most);
         if (!trace && g_btAudio && g_telMode) btOwnIfNeeded(most);
         siriMicIfNeeded();
         if (g_telMode) telIfNeeded();
