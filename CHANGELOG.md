@@ -50,6 +50,11 @@ seen in a car, "host" that it was only tested on a PC or in the emulator.
 
 ### Phone and Wi-Fi
 
+- **The picture no longer freezes for good when the phone drops off the cable and comes back.** In a car without a Wi-Fi stick
+  and with a phone ticked for wireless, the car's own Wi-Fi module is started 10 s after the cable phone is gone. When the
+  phone came back within the 7 s that takes, we killed BMW's tool halfway, and the head unit's network program crashed
+  (Ayhan5818's log, discussion 301; in every version since 2026-12-17). The tool may finish now, then the module is switched
+  off: host.
 - **Two more Wi-Fi sticks: TP-Link Archer T2U v3 and T2U Plus.** The same chip as the T2U Nano (Dess1e, #242; S1rWellingt0n,
   #312): car (CarPlay, F32, each on an older build with the ID added).
 - **Android Auto on a still screen stays.** TEL's phone list went after 5 s and left iDrive's empty page: the phone sends no

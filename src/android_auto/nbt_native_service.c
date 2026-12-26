@@ -115,14 +115,14 @@ static int alive(Child* c)
     return r == 0;
 }
 
-/* stop a child and its whole process group: SIGTERM, up to 5 s grace, then SIGKILL */
-static void end(Child* c)
+/* stop a child and its whole process group: SIGTERM, up to grace ms, then SIGKILL */
+static void end_within(Child* c, int grace)
 {
     long long until;
     if (!alive(c))
         return;
     kill(-c->pid, SIGTERM);
-    until = ms() + 5000;
+    until = ms() + grace;
     while (alive(c) && ms() < until)
         usleep(20000);
     if (alive(c)) {
@@ -132,6 +132,11 @@ static void end(Child* c)
         c->pid = 0;
         c->adopted = 0;
     }
+}
+
+static void end(Child* c)
+{
+    end_within(c, 5000);
 }
 
 /* ---- the programs' logs ------------------------------------------------------------------------------------------
@@ -1243,6 +1248,8 @@ static void nbt_wifi_up(Child* wifi)
     g_wifi_next = ms() + 10000;
 }
 
+#define WIFI_GRACE 10000   /* ms: the own module's access point takes up to 7 s to start, and is stopped after that */
+
 /* both running while the stick is the mode: the gate first (iDrive's iPod handler must not get /dev/IAP1 before it),
  * nbt_wifi for as long as the stick stays (its access point outlives the sessions). A program that ended is started
  * again after 10 s (nbt_wifi waits for the stick itself; exit 3 = switched off by NBT_WIFI=0: not again). */
@@ -1254,7 +1261,7 @@ static void local_wifi_up(Child* wifi, Child* gate)
     if (source != g_onboard) {   /* the stick came or went: nbt_wifi again, for the other one */
         source = g_onboard;
         if (alive(wifi))
-            end(wifi);
+            end_within(wifi, WIFI_GRACE);
         g_wifi_next = 0;
         printf("[native] local wireless: with %s\n", g_onboard ? "the head unit's own Wi-Fi module" : "the USB Wi-Fi stick");
     }
@@ -1304,7 +1311,7 @@ static void local_wifi_down(Child* wifi, Child* gate, const char* why)
     printf("[native] local wireless: stopping nbt_wifi, nbt_iapgate and nbt_btlink (%s)\n", why);
     end(&g_btlink);   /* closes the phone's channel first; the gate last, it keeps BMW's iPod driver out until then */
     unlink(NBT_AA_PHONE);
-    end(wifi);
+    end_within(wifi, WIFI_GRACE);
     end(gate);
     unlink(WIFI_SOCKET);
 }
