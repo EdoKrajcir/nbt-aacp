@@ -9,8 +9,8 @@
 #   RES_7Z_PASSWORD    the archive's password
 #
 # No pull_request trigger: other people's code never gets the secrets. The artifacts of a public repository can be
-# downloaded by others, so the installers, which hold the Android Auto key (pem/), are uploaded only as a 7z archive
-# encrypted with RES_7Z_PASSWORD.
+# downloaded by others: the installers hold the Android Auto identity (pem/), so pack the one from the public releases
+# (docs/DEVELOPMENT.md, "pem"), not a private one.
 name: qnx build
 
 on:
@@ -131,22 +131,20 @@ jobs:
           python -m pip install --quiet pyinstaller "paramiko>=3.4,<4"
           ./installer/build_windows.ps1 -Python (Get-Command python).Source
 
-      - name: Both installers into an encrypted archive
+      - name: Both installers in one folder
         env:
-          RES_7Z_PASSWORD: ${{ secrets.RES_7Z_PASSWORD }}
           NAME: NBT-AndroidAuto-Installer-${{ github.run_number }}-${{ steps.short.outputs.sha }}
         run: |
-          mkdir -p "out/$NAME/python"
-          mv installer/dist/NBT-AndroidAuto-Installer.exe "out/$NAME/"
-          cp installer/nbt_aa_installer.py installer/requirements.txt installer/README.md "out/$NAME/python/"
-          cp -r installer/payload "out/$NAME/python/payload"
-          (cd out && 7z a -bso0 -bsp0 -mhe=on -p"$RES_7Z_PASSWORD" "$NAME.7z" "$NAME")
+          mkdir -p out/python
+          mv installer/dist/NBT-AndroidAuto-Installer.exe "out/$NAME.exe"
+          cp installer/nbt_aa_installer.py installer/requirements.txt installer/README.md out/python/
+          cp -r installer/payload out/python/payload
 
-      - name: Upload the encrypted installers
+      - name: Upload the installers
         uses: actions/upload-artifact@v6
         with:
-          name: installer-encrypted-${{ github.run_number }}-${{ steps.short.outputs.sha }}
-          path: out/*.7z
+          name: NBT-AndroidAuto-Installer-${{ github.run_number }}-${{ steps.short.outputs.sha }}
+          path: out/
           if-no-files-found: error
 
       - name: Build log on failure
