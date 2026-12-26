@@ -44,6 +44,9 @@ seen in a car, "host" that it was only tested on a PC or in the emulator.
 
 - **Two more Wi-Fi sticks: TP-Link Archer T2U v3 and T2U Plus.** The same chip as the T2U Nano (Dess1e, #242; S1rWellingt0n,
   #312): car (CarPlay, F32, each on an older build with the ID added).
+- **Android Auto on a still screen stays.** TEL's phone list went after 5 s and left iDrive's empty page: the phone sends no
+  new picture while nothing moves, and we took that for a phone that is gone (EdoKrajcir, #318): host (the cause
+  seen in a car's log, F36, NBT_L15184A).
 - **RTL8812BU sticks: every data packet to the phone is numbered now.** They all had number 0, so a phone may take one that is
   sent again for a duplicate and drop it (from Metsavend's #308): host.
 - **Wi-Fi sticks are read without gaps.** The next read is waiting before the last one is worked off, and a busy CarPlay
