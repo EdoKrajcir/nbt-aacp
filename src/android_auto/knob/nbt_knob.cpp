@@ -3872,6 +3872,7 @@ int g_qn = 0;
 long long g_hmiMs = 0;      // the HMI's last list or close to the cluster (a notification to us)
 uint16_t g_hmiDev = 0;      // ... and the device it came from
 bool g_hmiHeard = false;    // any FBlock CA message from the HMI: the subscription works
+std::string g_hmiTexts;     // the rows of its last list, for the log
 bool g_hmiClosed = false;   // that last one closed the HMI's list (its info, format 00; SFGtoha's fork 8536bc5)
 
 void event(int ev, int arg) {
@@ -3890,6 +3891,7 @@ void onKombi(const nbt::most::View& m, void*) {
     pthread_mutex_lock(&g_mx);
     g_hmiMs = nowMs();
     g_hmiDev = m.src;
+    if (m.fkt == kombi::kContent) g_hmiTexts = kombi::contentTexts(m.data, m.len);
     g_hmiClosed = m.fkt == kombi::kInfo && m.len >= 2 && m.data[1] == 0;
     pthread_mutex_unlock(&g_mx);
 }
@@ -3914,6 +3916,8 @@ struct Call { int st, dir; std::string number, name; };
 Call g_call;
 long long g_callPollMs = 0, g_titlePollMs = 0;
 std::string g_title;
+titlewait::Kept g_kept;         // the closed track list's title in the cluster (title_wait.hpp)
+long long g_closedMs = 0;       // our last close
 
 bool readText(const char* path, std::string& out) {
     out.clear();
@@ -4014,6 +4018,7 @@ void close(nbt::most::Client& most, const char* why) {
     send(most, kombi::kInfo, kombi::info(id, kombi::closedInfo((uint16_t)g_signal)), 0);
     listFile(false);
     printf("[Cluster] %s closed (%s)\n", kKindName[g_cur.kind], why);
+    g_closedMs = nowMs();
     g_cur.kind = kNone;
 }
 
@@ -4142,6 +4147,7 @@ void mediaKey(unsigned key, const char* what) {
     wheelKeyLine(key, 0, what);
 }
 
+bool callNow();
 // next / previous in the track list: the old title goes from it at once
 void skipTrack(nbt::most::Client& most, bool next) {
     titlewait::skipped(g_titleWait, nowTitle(), next, nowMs());   // before the key: the title of the song left
@@ -4149,6 +4155,25 @@ void skipTrack(nbt::most::Client& most, bool next) {
     mediaList(g_cur.focus);
     show(most, "skip");
     if (!g_hmiHeard) g_cur.againAt = nowMs() + kAgainMs;   // over the HMI's own, as in onTurn
+}
+
+// no list open: the cluster gets the title of the song playing all the same (title_wait.hpp), as the track list's content
+// and position; without the info message (C01) no list opens. Only with our source playing and no list of the HMI's up.
+void keepTitle(nbt::most::Client& most, long long hmi, bool hmiFree, long long now) {
+    static long long next = 0;
+    if (g_cur.kind != kNone || now < next) return;
+    next = now + 500;
+    if (!hmiFree || g_lastSource != (int)g_auxSource || callNow() || !trackList()) return;
+    const std::string t = shownTitle();
+    if (!titlewait::keepDue(g_kept, t, hmi > g_closedMs ? hmi : g_closedMs, now)) return;
+    mediaList(2);
+    g_cur.kind = kNone;
+    const uint8_t id = newId();
+    send(most, kombi::kContent, kombi::content(id, g_cur.rows), 1);
+    send(most, kombi::kPosition, kombi::position(id, (unsigned)g_cur.rows.size(), 0, g_cur.focus), 0);
+    if (t != g_kept.title) printf("[Cluster] track, no list open: \"%s\" to the cluster (%02X)\n", t.c_str(), id);
+    g_kept.title = t;
+    g_kept.ms = now;
 }
 
 // --- overlay menu ---
@@ -4371,6 +4396,8 @@ void step(nbt::most::Client& most) {
     hmi = g_hmiMs;
     heard = g_hmiHeard;
     hmiClosed = g_hmiClosed;
+    const std::string hmiTexts = g_hmiTexts;
+    g_hmiTexts.clear();
     pthread_mutex_unlock(&g_mx);
     const long long now = nowMs();
     // the HMI's notifications: asked for until it answers (it sends its lists' state at once), again every 10 s (car
@@ -4394,6 +4421,10 @@ void step(nbt::most::Client& most) {
         else if (q[i].ev == kLong) onLong(most);
         else if (q[i].ev == kPhone && phoneMode) onPhone(most);
     }
+    // which title the HMI's own list has, next to ours (only then: its phone lists' names stay out of the log)
+    if (g_cur.kind == kMedia && !hmiTexts.empty()) printf("[Cluster] the HMI's own list: %s\n", hmiTexts.c_str());
+    // an HMI that never answers says nothing of its lists: no key of the wheel for 10 s, then none is up
+    keepTitle(most, hmi, heard ? hmiClosed || !hmi : now - g_carKeyMs > 10000, now);
     if (g_cur.kind == kNone) return;
     if (!sessionRunning()) { close(most, "no session"); return; }
     if ((g_cur.kind == kRing && g_call.st != 2) || (g_cur.kind == kDial && !(g_call.st == 1 || g_call.st == 3))) {
