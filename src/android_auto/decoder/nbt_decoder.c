@@ -4225,6 +4225,7 @@ static void decoder_reset(void)
 static void stream_back(void)
 {
     const long long t0 = now_ms();
+    close(open(DECODER_KEY, O_WRONLY | O_CREAT, 0644));
     const int ui = ui_lock();
     surfaces_drop();
     panel_reset_for_reconfigure();
@@ -4467,6 +4468,7 @@ static int read_session(int fd)
     g_au_len = 0;
     g_au_slices = 0;
     g_au_mark = 0;
+    unlink(DECODER_KEY);   /* a new session starts with a key frame */
     while (!g_quit) {
         if (!g_opt.bench) {
             window_policy();
