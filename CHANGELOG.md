@@ -42,7 +42,8 @@ seen in a car, "host" that it was only tested on a PC or in the emulator.
   next to theirs, BMW's window server takes the camera for frozen. Ours is closed while they are open now (Selberg666;
   PCichowczyc worked out how to close and reopen it in an F11, discussion 120), also when another camera view was open before
   them, with or without a phone (logisk): car (F10, wireless CarPlay), Android Auto not driven yet. The first try in that F10
-  stayed black for 18 s, as the camera was closed again at once; the phone is asked for a new picture then too: host.
+  stayed black for 18 s, as the camera was closed again at once; the phone is asked for a new picture then too, and when it
+  connects while they are open: host.
 
 - **From one camera to the next:** rear camera, side cameras, rear camera again, and closing it left you on iDrive's own page.
   The second one forgot that CarPlay or Android Auto was under the first (found by harryberlin, discussion 230): host.
