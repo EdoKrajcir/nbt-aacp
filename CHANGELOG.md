@@ -41,7 +41,8 @@ seen in a car, "host" that it was only tested on a PC or in the emulator.
 - **Front side cameras over CarPlay or Android Auto stay on.** They went grey after about a second: with our video stream open
   next to theirs, BMW's window server takes the camera for frozen. Ours is closed while they are open now (Selberg666;
   PCichowczyc worked out how to close and reopen it in an F11, discussion 120), also when another camera view was open before
-  them, with or without a phone (logisk): host.
+  them, with or without a phone (logisk): car (F10, wireless CarPlay), Android Auto not driven yet. The first try in that F10
+  stayed black for 18 s, as the camera was closed again at once; the phone is asked for a new picture then too: host.
 
 ### Phone and Wi-Fi
 
@@ -52,20 +53,25 @@ seen in a car, "host" that it was only tested on a PC or in the emulator.
   seen in a car's log, F36, NBT_L15184A).
 - **RTL8812BU sticks (T3U, T3U Nano, MA30N): less work for the head unit.** The stick encrypts and decrypts by itself now, which
   our program did on the CPU, and the phone may send up to 32 packets in one go (Metsavend, #308): car (Android Auto, F11,
-  MA30N, two drives of 40 minutes), CarPlay not driven yet. The files `wifi-no-hwcrypto` and `wifi-no-ampdu` in
+  MA30N, two drives of 40 minutes; CarPlay, F10, T3U, 5 minutes, no sound packet lost). The files `wifi-no-hwcrypto` and `wifi-no-ampdu` in
   `NbtAndroidAutoRT` switch either off.
 - **RTL8812BU sticks: every data packet to the phone is numbered now.** They all had number 0, so a phone may take one that is
   sent again for a duplicate and drop it (from Metsavend's #308): host.
 - **Wi-Fi sticks are read without gaps.** The next read is waiting before the last one is worked off, and a busy CarPlay
-  program no longer holds the stick up, so fewer pictures should get lost on the way (f31labs, #306): host.
+  program no longer holds the stick up, so fewer pictures should get lost on the way (f31labs, #306): car (F10, T3U, CarPlay).
 - **Android Auto with the car's GPS: the map points the right way.** The heading was up to 105 degrees off. It is read as
   CarPlay reads it now and checked against the way driven; the `AA_GPS` log line says how the car counts, never a heading
   (zikson, #291): car (F10, NBT_O16255A, by eye, before the last clean-up of the code), reversing not driven.
 - **Night mode stays dark when the ignition goes off.** The phone's picture turned white, as the car switches its lights off
   then. Lights off while driving counts after 2 s (found by KrIsKa7a, JayJay3071/nbt-android-auto #262): host.
 - **CarPlay's picture is decrypted and converted where it arrived,** without two more copies of every frame: less memory and
-  less to do per picture (Westuuu, #215): host.
+  less to do per picture (Westuuu, #215): car (F10, wireless, 10,595 pictures without a fault).
 - **The volume popup leaves no hole in the trip box or the FPS counter** when it moves or goes away (willytheazn, #185): host.
+
+### Australian and Hong Kong cars
+
+- **The picture can show outside Park.** Developer Options > "Bypass AU/HK app speed-lock", off by default, after a restart
+  (Metsavend, #321; tested by jacksonattwood, discussion 320): car (Android Auto, F15, about an hour).
 
 ### Installer and web page
 
