@@ -291,7 +291,7 @@ class Cut:
 
 
 # the last command cut off, sent with check=False: said "removed" / "saved" before
-for name, call, last, done in (('uninstall', m.uninstall, "test -e '%s'" % m.RT_DIR, m.tr('done_uninstall')),
+for name, call, last, done in (('uninstall', m.uninstall, 'chmod 644', m.tr('done_uninstall')),
                                ('logs', save, 'sloginfo', 'files saved')):
     unit = StandIn()
     unit.client = Cut()
