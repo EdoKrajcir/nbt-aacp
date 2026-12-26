@@ -96,6 +96,23 @@ inline std::vector<uint8_t> content(uint8_t id, const std::vector<Row>& rows) {
     return v;
 }
 
+// the rows' texts of a KIListContent as the HMI sends it, for the log: "a | b", ASCII, the rest as '?'
+inline std::string contentTexts(const uint8_t* d, size_t n) {
+    std::string out;
+    size_t at = 3;
+    for (unsigned rows = 0; at + 7 <= n && !(d[at] == 0xFF && d[at + 1] == 0xFF); ++rows) {
+        at += 7;
+        if (rows) out += " | ";
+        for (; at + 2 <= n; at += 2) {
+            const unsigned c = (unsigned)(d[at] << 8 | d[at + 1]);
+            if (!c) break;
+            out += c >= 0x20 && c < 0x7F ? (char)c : '?';
+        }
+        at += 3;   // the text's end, the symbol
+    }
+    return out;
+}
+
 inline std::vector<uint8_t> position(uint8_t id, unsigned rows, unsigned active, unsigned focus) {
     std::vector<uint8_t> v(1, id);
     put16(v, rows); put16(v, active); put16(v, focus);

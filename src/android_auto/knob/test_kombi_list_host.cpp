@@ -97,6 +97,21 @@ int main() {
     r.push_back(textRow("Iubi \xe2\x9d\xa4\xef\xb8\x8f", true));   // Iubi and a red heart (U+2764 U+FE0F)
     s = content(0x01, r);
     check("a heart after a name", std::vector<uint8_t>(s.begin() + 10, s.begin() + 22), "0049007500620069000000ff");
+    // the texts read back from a list (the HMI's, for the log)
+    r.clear();
+    r.push_back(symbolRow(1, 2));
+    r.push_back(textRow("Song \xc5\xa1 1", true));
+    r.push_back(symbolRow(2, 1));
+    s = content(0x0e, r);
+    ++g_n;
+    if (contentTexts(&s[0], s.size()) != " | Song ? 1 | ") { ++g_fail; printf("FAIL texts of a list\n"); }
+    const std::vector<uint8_t> none = content(0x0f, std::vector<Row>());
+    ++g_n;
+    if (!contentTexts(&none[0], none.size()).empty()) { ++g_fail; printf("FAIL texts of a closed list\n"); }
+    for (size_t n = 0; n <= s.size(); ++n) {   // cut anywhere: nothing read past the end
+        const std::vector<uint8_t> cut(s.begin(), s.begin() + n);
+        contentTexts(cut.empty() ? 0 : &cut[0], n);
+    }
     printf("%d of %d checks passed\n", g_n - g_fail, g_n);
     return g_fail ? 1 : 0;
 }
