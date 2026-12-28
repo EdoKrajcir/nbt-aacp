@@ -12,6 +12,7 @@
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string>
 #include <sys/socket.h>
 #include <time.h>
 #include <unistd.h>
@@ -70,7 +71,8 @@ static int begin(nbt::AASession& s, Frame& sdr) {
 
 int main() {
     signal(SIGPIPE, SIG_IGN);
-    if (!freopen("/dev/null", "w", stdout)) return 1;
+    const char* const log = "/tmp/test_session_car.log";   // what the core prints
+    if (!freopen(log, "w", stdout)) return 1;
     setenv("NBT_SDR_IDENTITY", "1", 1);
     setenv("NBT_RX_TIMEOUT_S", "3", 1);
     setenv("NBT_CAR_GPS", "1", 1);
@@ -151,10 +153,23 @@ int main() {
     check("the Bluetooth channel", has(sdr.d, hex("08 0f 32 13 0a 11 41 41 3a 42 42")));
     s.postCarGear(nbt::AASession::kGearPark);
     check("not started in this session", !frame(fd, f, 200));
-    put(fd, 15, 0x0b, hex("80 01 0a 01 41 10 02"));
+    put(fd, 15, 0x0b, hex("80 01 0a 11 31 32 3a 33 34 3a 35 36 3a 37 38 3a 39 41 3a 42 43 10 02"));   // 12:34:56:78:9A:BC
     check("pairing request answered", frame(fd, f) && is(f, 15, "80 02 08 00 10 01"));
     s.stop();
     close(fd);
+    fflush(stdout);
+    std::string said;
+    if (FILE* l = fopen(log, "r")) {
+        char b[4096];
+        for (size_t k; (k = fread(b, 1, sizeof(b), l)) > 0;) said.append(b, k);
+        fclose(l);
+    }
+    remove(log);
+    check("the log has the messages' first bytes", said.find("Data: 80 01 08 08") != std::string::npos);
+    check("... not the pairing request's: the phone's address", said.find("BluetoothPairingRequest") != std::string::npos &&
+              said.find("80 01 0A 11") == std::string::npos && said.find("31 32 3A 33") == std::string::npos &&
+              said.find("12:34") == std::string::npos);
+    check("... nor the car's", said.find("AA:BB") == std::string::npos && said.find("41 41 3A 42") == std::string::npos);
     fprintf(stderr, "%d checks, %d failed\n", g_n, g_fail);
     return g_fail != 0;
 }

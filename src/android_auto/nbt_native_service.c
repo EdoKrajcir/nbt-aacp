@@ -1398,11 +1398,16 @@ static int local_source(int type)
 
 /* The car's Bluetooth address for the phone's service discovery (NBT_BT_ADDR for the core, AA:BB:CC:DD:EE:FF): with it
  * the phone connects its hands-free link to the car, so a call plays there and not on the phone. From the file where
- * BMW's Bluetooth keeps it: the first 12 hex digits in a row, with or without separators. NBT_BT_ADDR set from outside
- * stays; NBT_AA_CALLS=0 (package file aa-calls-off) leaves the address out, as before. Never logged. */
+ * BMW's Bluetooth keeps it, or, on a head unit without that file (MINI F56, NBT_I14472A, car 2026-12-28), what nbt_knob
+ * got from the Bluetooth unit: this start's, else the one kept from an earlier start. The first 12 hex digits in a row,
+ * with or without separators. Looked for before every Android Auto session until it is found: nbt_knob has it only some
+ * time after the start. NBT_BT_ADDR set from outside stays; NBT_AA_CALLS=0 (package file aa-calls-off) leaves the
+ * address out, as before. Never logged. */
 static void calls_address(void)
 {
-    static const char* const files[] = {"/var/opt/conn/bdaddr.txt", "/fs/sda1/opt/conn/bdaddr.txt"};
+    static const char* const files[] = {"/var/opt/conn/bdaddr.txt", "/fs/sda1/opt/conn/bdaddr.txt",
+                                        "/fs/ram3/nbt-bt-own-addr",
+                                        "/var/opt/hmi/data/rw/NbtAndroidAutoRT/bt-own-addr"};
     const char* on = getenv("NBT_AA_CALLS");
     unsigned i;
     if (on && !strcmp(on, "0")) {
@@ -1552,7 +1557,6 @@ int main(int argc, char** argv)
     setenv("NBT_AA_PAD", "8192", 0);
     setenv("NBT_CAR_YEAR", "2014", 1);
     setenv("NBT_HU_MODEL", "HU_NBT", 1);
-    calls_address();
     g_side_env = side_word(getenv("NBT_DRIVE_SIDE"));
     drive_side();
     snprintf(g_dpi_env, sizeof(g_dpi_env), "%s", getenv("NBT_VID_DPI") ? getenv("NBT_VID_DPI") : "");
@@ -1928,6 +1932,7 @@ int main(int argc, char** argv)
                 args[na++] = "--wireless-local";
                 args[na] = 0;
                 step("Wireless: Android phone found, starting Android Auto");
+                calls_address();
                 capture = spawn(args, 0, logname);
                 report("running", session);
                 next_poll = ms() + 2000;
@@ -2280,6 +2285,7 @@ int main(int argc, char** argv)
             char* args[] = {"./oneplus_native", "--capture-video", bus_text, device_text, 0};
             snprintf(bus_text, sizeof(bus_text), "%d", bus);
             snprintf(device_text, sizeof(device_text), "%d", device);
+            calls_address();
             {
                 char capname[40];
                 snprintf(capname, sizeof(capname), "capture-%u.log", session % LOG_SESSIONS);
