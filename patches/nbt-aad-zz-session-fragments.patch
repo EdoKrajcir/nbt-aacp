@@ -7,7 +7,7 @@ Upstream: https://github.com/Sq00ky/Supra-iDrive6-Android-Auto commit 41975f2 (P
 Applied after nbt-aad-zz-session-bluetooth.patch, and made against its result.
 
 diff --git a/milestone-7/src/aa_session.cpp b/milestone-7/src/aa_session.cpp
-index 74a742e..82cb45d 100644
+index 6c5961e..ee6ee8b 100644
 --- a/milestone-7/src/aa_session.cpp
 +++ b/milestone-7/src/aa_session.cpp
 @@ -268,6 +268,32 @@ bool AASession::sendMicOpenResponse(uint8_t channel) {
