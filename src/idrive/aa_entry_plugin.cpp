@@ -4,10 +4,10 @@
 //
 // The picture is not drawn by this page: nbt_decoder shows the car's video window in front of the HMI. This plugin
 //   - the main page is the hold state 13 (user 2026-12-04: the entry and start at boot open it directly; the menu page
-//     10 and the status page 14 are gone, see "the pages" below), iDrive's TerminalUI page type, always in full screen
-//     (user 2026-12-04: one look for every status), the picture flag cleared (/fs/ram3/nbt-aa-hidden removed): the
-//     picture while a session runs, else the connection status (from /fs/ram3/nbt-aa-state, written by native_service
-//     at least every 2 s) and "Press OPTION for ... Settings" under it. Its focus creates /fs/ram3/nbt-aa-request.
+//     10 and the status page 14 are gone, see "the pages" below), iDrive's TerminalUI page type, the picture flag cleared
+//     (/fs/ram3/nbt-aa-hidden removed): in full screen the picture while a session runs, else a normal page (holdView) with
+//     the connection status (from /fs/ram3/nbt-aa-state, written by native_service at least every 2 s) and what OPTION and a
+//     long BACK do. Its focus creates /fs/ram3/nbt-aa-request.
 //   - OPTION there: iDrive's option panel with Settings (40) and its pages behind it (see "the pages" below)
 //   - brings Android Auto / CarPlay to the front: iDrive is moved to the inert hold state 13, where controller turns /
 //     pushes / tilts do nothing in iDrive (nbt_knob forwards them to the phone). Same idea as the NBT-AAD reference
@@ -58,9 +58,9 @@
 extern char** environ;
 namespace bmw {
 class IDispatcher; class Bundle; class IPluginApp;
-// Parcel (libCoreFramework): 0x14 bytes {data, size, capacity, allocator, position} (Parcel() @0xbd46). Parcel(bool)
-// is only used for setProperty below; those parcels are created once and kept (no exported destructor).
-class Parcel { public: Parcel(bool); bool readBool(bool&) const;
+// Parcel (libCoreFramework): 0x14 bytes {data, size, capacity, allocator, position} (Parcel() @0xbd46). Parcel(bool), Parcel(int)
+// are only used for setProperty below; those parcels are created once and kept (no exported destructor).
+class Parcel { public: Parcel(bool); Parcel(int); bool readBool(bool&) const;
                // a gauge's action ("Audio gain"): its bytes (_ZNK3bmw6Parcel4sizeEv, _ZNK3bmw6Parcel10getRawDataEv;
                // a Parcel holds its values big-endian, without tags: readInt32 @0xc02e)
                unsigned size() const; const unsigned char* getRawData() const;
@@ -169,29 +169,23 @@ const unsigned kEvOpenApp=785, kOpenAppAction=728;
 // again) and answers with kRekey, on which nbt_knob sends that key to iDrive once more.
 const char* const kTuiKey="/fs/ram3/nbt-aa-tuikey";
 const char* const kRekey="/fs/ram3/nbt-aa-rekey";
+const char* const kBackHeld="/fs/ram3/nbt-aa-back-held";   // nbt_knob: the long BACK that opened our page is still down
 const unsigned kHoldState=13, kFocus=1, kVisible=11;
-// The status line of the hold state 13, model 761 (user 2026-12-04: iDrive covers the start of the line in full
-// screen): the status texts with leading spaces, ids kHoldPadFirst.. in the order of kHoldPadOf
-// (make_aa_entry_resources.py, HOLD_STATUS). Under it, on two lines, where the settings are (user 2026-12-04): model
-// 762 "Press OPTION for" (XML), model 763 "Settings." (XML, text 79); the same leading spaces.
-const unsigned kHoldStatusModel=761, kHoldPadFirst=70;
+// The page (rules_patch.hpp, phonePage) is one of iDrive's own pages: its title, then the status line (label 41, model 761), an empty
+// line, and in grey what OPTION and a long BACK do (848, 987).
+const unsigned kHoldStatusModel=761;
 // The session's stage (user 2026-12-07): while native_service's state is a session being set up (connecting, starting,
 // running) and /fs/ram3/nbt-aa-step names a stage (not "ready"), label 1084 shows it in place of label 41, on two lines
-// (1084, 1085; words wrapped at kStepWidth characters, English only), with the same leading spaces. Otherwise label 41
+// (1084, 1085; words wrapped at kStepWidth characters, English only). Otherwise label 41
 // shows the status as before and 1085 stays empty. native_service, nbt_carplay and oneplus_native write the file
 // (docs/FORK-CHANGES.md); "ready" when the first picture arrived. kStepWidth: emulator 2026-12-07, a line of 34
 // characters lost its start (iDrive shows the end of a label too long for it), 31 did not; 30 leaves room for wide
 // letters.
-const unsigned kStatusLabel=41, kStepLabel=1084, kStepModel1=1086, kStepModel2=1087, kStepWidth=30, kHoldPad=30;
+const unsigned kStatusLabel=41, kStepLabel=1084, kStepModel1=1086, kStepModel2=1087, kStepWidth=30;
 // TERMINALUI_VIDEMODEVISIBLE: the page's layer for a video behind iDrive's window (rules_patch.hpp). The plugin
 // interface's own number, 49 in HmiMain3D B13322A, G14024I and H14163B alike (the case of its log text, 2026-12-23).
 const unsigned kTuiSeeThrough=49;
 const char* const kStepFile="/fs/ram3/nbt-aa-step";
-const unsigned kHoldPadOf[]={2,3,4,5,6,7,8,9,46};
-unsigned holdText(unsigned text) {
-    for(unsigned i=0;i<sizeof(kHoldPadOf)/sizeof(kHoldPadOf[0]);++i)if(kHoldPadOf[i]==text)return kHoldPadFirst+i;
-    return text;
-}
 // --- the pages (user 2026-12-04; the menu page 10 of 2026-11-27 and the status page 14 are gone; no menu entry since
 //   2026-12-06, applicationType CarSharing, application 16: ConnectedDrive left alone): a long BACK and "Bring session to front" open the hold
 //   state 13 (above). OPTION there: iDrive's option panel -> Settings, page 40. The menu (owner 2026-12-21; the
@@ -206,7 +200,7 @@ unsigned holdText(unsigned text) {
 //       nbt_decoder's box shows, 78, its side, the frame rate)
 //     Sound (67): Listen to CarPlay / Android Auto (828 / 791, its text by the phone: ticked while the main source is
 //       ours, nbt_knob's nbt-aa-source vs nbt-aa-auxsource; a push asks nbt_knob, nbt-aa-listen, for that source and
-//       play; greyed out without a session), Audio gain (a gauge, kGain), Show volume changes (64),
+//       play; greyed out without a session), Audio gain (a gauge, kGain),
 //       Playback method (57, after a reboot), the resume and restore rows, Mute audio when announcing navigation
 //       (prompts-mute; also on Navigation)
 //     Interaction (68): Hold BACK button to open, Hold steering wheel voice button, Use controller touchpad (touchpad:
@@ -277,9 +271,8 @@ const unsigned kUsbPageBit=kPageBit<<7, kForgetPageBit=kPageBit<<8, kBtPageBit=k
 // (rulespatch::tickPictures: checkablebutton2d, selectionlist2d); no number of ours (owner 2026-12-23). 0: none.
 unsigned g_tickOn=0, g_tickOff=0;
 unsigned g_markOn=0, g_markOff=0;
-unsigned g_side[2]={0,0};   // the main page's blue sides, iDrive's own pictures (rulespatch::sidePictures); 0: none
-bool g_seeThrough=false;  // rulesLink(): our page's rule is ours, kTuiSeeThrough shows a window behind iDrive's
-const unsigned kListenButton=828, kPropEnabled=1, kPropVisible=3;
+bool g_seeThrough=false;  // rulesLink(): our page has its own rule, kTuiSeeThrough shows a window behind iDrive's
+const unsigned kListenButton=828, kPropEnabled=1, kPropVisible=3, kPropX=20, kPropY=21;
 // OPTION in Android Auto / CarPlay (user 2026-11-28): the hold state's optionComponents (XML), iDrive's own option
 // panel, titled by model 759, with only Settings (829 -> page 40). Car 2026-11-28: a focus event to page 40 on OPTION
 // was ignored, iDrive's OPTION took the focus.
@@ -321,7 +314,8 @@ enum { kTxtConnectUsb=2, kTxtNoPhone=3, kTxtStarting=4, kTxtRunning=5, kTxtReplu
        kTxtServiceDown=8, kTxtSeveral=9, kTxt169=11, kTxtWide=12, kTxt169On=16, kTxtWideOn=17,
        kTxtReboot=46,
        kTxtTitleAny=1, kTxtTitleCarPlay=57, kTxtTitleAndroid=58,
-       kTxtListenAny=59, kTxtListenCarPlay=60, kTxtListenAndroid=61 };
+       kTxtListenAny=59, kTxtListenCarPlay=60, kTxtListenAndroid=61,
+       kTxtUsbNotEnabled=305 };
 // By the phone that is connected (user 2026-11-28): the page titles (model 759, TargetPoll) and the "Listen to ..."
 // checkbox (model 757, showModels). Not the entry button (model 3, stays "CarPlay / Android Auto"): with the entry
 // button's model changed at run time, iDrive ignored every focus event of ours after a boot until the app had been
@@ -450,6 +444,7 @@ static unsigned statusText(const char* buf, bool* running) {
     if(strstr(buf,"state=replug_required")) return kTxtReplug;
     if(strstr(buf,"state=unsupported_device")) return kTxtUnsupported;
     if(strstr(buf,"state=several_devices")) return kTxtSeveral;
+    if(strstr(buf,"state=usb_not_enabled")) return kTxtUsbNotEnabled;
     if(strstr(buf,"state=waiting_for_hmi")) return phone?kTxtStarting:kTxtNoPhone;   // request just written
     if(strstr(buf,"state=waiting_for_phone")) return kTxtNoPhone;
     return kTxtConnectUsb;
@@ -704,8 +699,11 @@ bool onHmiDisplay(void*,const bmw::BasicString<unsigned short>& v){
 long long g_pdcOffMs=-100000; // when it last went off over Android Auto
 long long g_aaLeftMs=-100000; // our page last lost the focus with the picture shown
 long long g_pdcOnMs=0;        // when it last came on
+long g_pdcOpenAt=0;           // the last opening of a camera display, wall clock as a file's time (menuLeftCamera)
 int g_oeMacroSavedHold=0;     // where the parking display's close goes (pdc_state.hpp, parkCloseToOurs)
-volatile int g_appOver=0;     // side view or night vision: 1 open over our page, 2 our page is back (setActiveApp)
+bool g_sideOnly=false;        // the camera display that is open is the side view or night vision (buttonEndsCamera)
+volatile int g_appOver=0;     // a camera display: 1 opened, 2 our page is in front after it (setActiveApp)
+long long g_appMs=0;          // when it opened, 0 once it has closed
 const char* const kPdcFile="/fs/ram3/nbt-aa-pdc";   // CDS sensors.PDCStatus as text; nbt_decoder reads it every 20 ms
 // the parking assistant on (CDS PDCStatus 1, or iDrive opening its display, which can come first: pdc_state.hpp)
 void pdcOn(const char* why){
@@ -715,6 +713,8 @@ void pdcOn(const char* why){
         plog(why,g_pdcFromAa?1:0);
     }
     g_pdcActive=true;
+    g_pdcOpenAt=(long)time(0);
+    g_sideOnly=false;
     touch(kHidden);
 }
 // the value nbt_decoder sees, ahead of the car's (1 = on: the picture goes at once; 2 = off)
@@ -734,10 +734,23 @@ void sideOpening(){
     if(fd>=0)close(fd);
 }
 // still "on" although our page is in front (pdcOverOnOurFocus / pdcOverInFront): over
-void pdcTakenOff(){
+void pdcTakenOff(const char* why="parking assistant: our page has the focus, taken as off (the car sent no off), gear"){
     g_pdcActive=false;g_pdcFromAa=false;g_pdcBack=false;g_pdcReturnUntil=0;
     pdcFile(2);
-    plog("parking assistant: our page has the focus, taken as off (the car sent no off), gear",g_gear);
+    plog(why,g_gear);
+}
+// MENU on a camera display (pdc_state.hpp, menuLeftCamera): over, and its close does not bring our page
+void cameraMenuPoll(bool focused){
+    if(!g_pdcActive||focused)return;
+    struct stat st;
+    char key[8]={0};
+    const int fd=open(kLeave,O_RDONLY);
+    if(fd<0)return;
+    const bool ok=fstat(fd,&st)==0&&read(fd,key,sizeof(key)-1)>0;
+    close(fd);
+    if(!ok||!menuLeftCamera(g_pdcActive,focused,key,(long)st.st_mtime,g_pdcOpenAt))return;
+    g_oeMacroSavedHold=0;
+    pdcTakenOff("camera display left with MENU: taken as over, gear");
 }
 bool onPdc(void*,const bmw::BasicString<unsigned short>& v){
     cdsLog("sensors.PDCStatus",kPdcFile,v);
@@ -1037,7 +1050,7 @@ struct PictureCell : bmw::Variant::Box {
     Box* clone() const { return new PictureCell(id); }
 };
 // the page each row with a value is on, as its menuMask bit: Connections, Display, Sound, Interaction
-const unsigned kRowPage[kChoiceCount]={kPageBit,kPageBit<<1,kPageBit<<1,kPageBit<<2,kPageBit<<2,kPageBit<<1,kPageBit,kPageBit<<1,kPageBit<<3};
+const unsigned kRowPage[kChoiceCount]={kPageBit,kPageBit<<1,kPageBit<<1,kPageBit<<2,kPageBit<<1,kPageBit,kPageBit<<1,kPageBit<<3};
 class Entry : public bmw::Runnable {
 public:
     BoxSlot boxSlots[kBoxCount];
@@ -1052,7 +1065,9 @@ public:
     int shownDpi;    // the Android Auto DPI gauge's step as last set (-1: not yet)
     int shownGreyed[kGreyedCount];
     bmw::PluginApp* app;
-    bool stopping, polling, running, linesOff;   // linesOff: holdLines
+    bool stopping, polling, running;
+    int linesOff;            // holdLines: 1 the picture is up, 2 arriving
+    int arriving;            // the page has just come: how many looks of KeyWatch without kBackHeld until it is a normal page
     long long behindOffMs;   // behind() ends then
     bool behindArrival;      // behind() since our page came on the screen from another one, not since a popup over it
     unsigned focusMask, visibleMask, menuMask;   // menuMask: our menu pages with the focus (2 settings, 4 system, 8 reset, 16 about, 64 logging,
@@ -1068,7 +1083,7 @@ public:
     TargetPoll target;
     KeyWatch keyWatch;
     HoldSlot slots[kHoldCount];
-    Entry():app(0),stopping(false),polling(false),running(false),linesOff(false),behindOffMs(0),behindArrival(false),focusMask(0),visibleMask(0),menuMask(0),
+    Entry():app(0),stopping(false),polling(false),running(false),linesOff(0),arriving(0),behindOffMs(0),behindArrival(false),focusMask(0),visibleMask(0),menuMask(0),
             shownText(0),shownListenText(0),shownTitle(0),shownListen(-1),shownListenEnabled(-1),shownStepping(-1),window(0),holds(0),lastSideHold(0),lastAutoHold(0),lastSideHoldMs(-100000),lastHoldMs(-100000),lastFocusMs(0),lastBoxMs(-100000),
             backAdvanced(~0u,"back to the page before (BACK), a menu page has the focus"),backAbout(16,"back to the about page (BACK), there"),backDr(512,"back to the dead reckoning page (BACK), there"),showUntilMs(0),showRetryAtMs(0),showAnyway(false) {
         checker.e=this; verifier.e=this; redirectCheck.e=this; target.e=this; keyWatch.e=this; backAdvanced.e=this; backAbout.e=this; backDr.e=this; shownDrReset=-1;
@@ -1315,13 +1330,18 @@ public:
         if(force||reset!=shownDrReset)app->setProperty(kDrButton,kPropEnabled,reset?*yes:*no);
         shownDrReset=reset;
     }
-    // the hold state's view at its focus: full screen, with or without a session (user 2026-12-04: the page without a
-    // session looked different in normal view; one look for every status). The hidden flag is cleared either way
-    // (holdFocus), so nbt_knob handles MENU / BACK as on the picture (full screen keeps them from iDrive: KeyWatch's
-    // normal view and the key sent again; a short BACK without a session goes to iDrive that way too, nbt_knob).
+    // the hold state's view at its focus: full screen under the phone's picture, one of iDrive's normal pages without it. Full
+    // screen keeps MENU / BACK from iDrive (KeyWatch), a normal page doesn't. Without our rule it is BMW's page for a video
+    // source, where the left side covers the text: always full screen, as until 2026-12-28. Full screen too as it arrives: iDrive
+    // makes a page the active one only for full screen (all its text stays grey without), and goes back on the release of the BACK
+    // that opened it, whoever had the press. Full screen cuts the lines off on the left, so they are off as long.
+    bool fullScreen() const { return linesOff||!g_seeThrough; }
     void holdView(const char* why) {
         static bmw::Parcel* on=new bmw::Parcel(true);
-        app->setProperty(kHoldState,kTuiFullscreenProperty,*on);
+        static bmw::Parcel* off=new bmw::Parcel(false);
+        // off twice: its CTerminalUIState shows the status bar of the change before (no clock after one)
+        if(fullScreen())app->setProperty(kHoldState,kTuiFullscreenProperty,*on);
+        else for(int i=0;i<2;++i)app->setProperty(kHoldState,kTuiFullscreenProperty,*off);
         plog(why,running?1:0);
     }
     static bool pictureUp() {   // the session's first picture has come: its stage is "ready"
@@ -1331,18 +1351,28 @@ public:
         const int n=read(fd,b,sizeof(b)-1);close(fd);
         return n>=5&&!strncmp(b,"ready",5);
     }
-    // the hold page's lines and sides, off while a session shows its picture (pdc_state.hpp, holdLinesOff): the status line, "Press OPTION for
-    // Settings." and "Hold BACK to go to previous screen in iDrive."; the stage's label is left to showStep
-    void holdLines(bool session) {
-        if(!app||stopping||holdLinesOff(session,lastFocusMs!=0,session&&pictureUp())==linesOff)return;
-        linesOff=!linesOff;
+    // the hold page's lines, off while a session shows its picture (pdc_state.hpp, holdLinesOff) or as it arrives, and with the
+    // focus its view, so that no line is seen in full screen. true: they changed
+    bool holdLines(bool session) {
+        const int off=holdLinesOff(session,lastFocusMs!=0,session&&pictureUp())?1:arriving?2:0;
+        if(!app||stopping||off==linesOff)return false;
+        linesOff=off;
+        if(!off&&holdFocused())holdView("hold state: a normal page, session");
         static bmw::Parcel* yes=new bmw::Parcel(true);
         static bmw::Parcel* no=new bmw::Parcel(false);
-        static const unsigned lines[]={kStatusLabel,848,849,987,989,5100,5101};
+        static const unsigned lines[]={kStatusLabel,kStepLabel,1085,848,987};
         for(unsigned i=0;i<sizeof(lines)/sizeof(lines[0]);++i)
-            app->setProperty(lines[i],kPropVisible,linesOff||(lines[i]==kStatusLabel&&shownStepping==1)?*no:*yes);
-        if(g_seeThrough)app->setProperty(kHoldState,kTuiSeeThrough,linesOff&&decoderMode()?*yes:*no);
-        plog(linesOff?"hold page: its lines off (the picture is up)":"hold page: its lines back (no picture)",0);
+            app->setProperty(lines[i],kPropVisible,linesOff||lines[i]==(shownStepping==1?kStatusLabel:kStepLabel)?*no:*yes);
+        if(g_seeThrough)app->setProperty(kHoldState,kTuiSeeThrough,linesOff==1&&decoderMode()?*yes:*no);
+        plog(linesOff?"hold page: its lines off (1 the picture is up, 2 it arrives)":"hold page: its lines back",linesOff);
+        if(off&&holdFocused())holdView("hold state: full screen, session");
+        return true;
+    }
+    // the page comes on the screen, its focus with it or up to 0.5 s later: its lines before the first frame. Without the focus
+    // after that many looks it is the page on the right of another one (the controller pushed to the left): its lines back
+    bool arrive(int looks=1) {
+        arriving=!g_seeThrough?0:access(kBackHeld,F_OK)==0?looks+1:looks;
+        return holdLines(running);
     }
     // Our page on the screen without the focus: iDrive's popup over it (drive mode, Check Control), or iDrive changing
     // pages. As BMW has it with its own video, which is always behind iDrive's window: nbt_decoder puts the picture
@@ -1350,7 +1380,7 @@ public:
     // (car 2026-12-22, before: the picture off for the 8 s of a Comfort / Sport popup, an empty page under it).
     void behind(bool on) {
         behindOffMs=0;
-        if(on&&g_seeThrough&&linesOff&&decoderMode()){touch(kBehind);touch(kHidden);return;}   // kHidden: the controller is iDrive's now
+        if(on&&g_seeThrough&&linesOff==1&&decoderMode()){touch(kBehind);touch(kHidden);return;}   // kHidden: the controller is iDrive's now
         behindArrival=false;
         if(access(kBehind,F_OK)==0){
             if(!holdFocused())touch(kHidden);   // first: not in front for a moment
@@ -1365,7 +1395,7 @@ public:
         if(!holdFocused()&&!menuMask){polling=false;return;}
         unsigned text=readStatus(&running);
         if(text!=shownText){
-            bmw::TextID th(holdText(text));app->updateModel(kHoldStatusModel,th);
+            bmw::TextID th(text);app->updateModel(kHoldStatusModel,th);
             shownText=text;
         }
         showStep(text);
@@ -1377,7 +1407,9 @@ public:
     void showStep(unsigned text) {
         char step[160],line1[96],line2[96];
         step[0]=0;
-        if(text==kTxtRunning||text==kTxtStarting){
+        if(text==kTxtUsbNotEnabled){
+            snprintf(step,sizeof(step),"USB found: enable in Settings > Connections > Wired");
+        }else if(text==kTxtRunning||text==kTxtStarting){
             int fd=open(kStepFile,O_RDONLY);
             if(fd>=0){
                 ssize_t n=read(fd,step,sizeof(step)-1);close(fd);
@@ -1403,13 +1435,13 @@ public:
             while(cut>0&&step[cut]!=' ')--cut;
             if(cut==0)cut=kStepWidth;
         }
-        snprintf(line1,sizeof(line1),"%*s%.*s",(int)kHoldPad,"",(int)cut,step);
+        snprintf(line1,sizeof(line1),"%.*s",(int)cut,step);
         const char* rest=step+cut;
         while(*rest==' ')++rest;
-        snprintf(line2,sizeof(line2),"%*s%.*s",*rest?(int)kHoldPad:0,"",(int)kStepWidth,rest);
+        snprintf(line2,sizeof(line2),"%.*s",(int)kStepWidth,rest);
         app->updateModel(kStepModel1,line1);
         app->updateModel(kStepModel2,line2);
-        if(shownStepping!=1){app->setProperty(kStatusLabel,kPropVisible,*no);app->setProperty(kStepLabel,kPropVisible,*yes);}
+        if(shownStepping!=1){app->setProperty(kStatusLabel,kPropVisible,*no);app->setProperty(kStepLabel,kPropVisible,linesOff?*no:*yes);}
         shownStepping=1;
         plog(step,0);
     }
@@ -1761,7 +1793,7 @@ public:
         if(focused){
             if(g_covering){g_covering=false;plog("call: our page back under the picture, ms after it lost the focus",(int)(now_ms()-g_lostSinceMs));}
             g_lostSinceMs=0;
-            if(g_appOver)g_appOver=2;
+            if(pdcOverOnOurFocus(g_appOver!=0,now_ms()-g_appMs))g_appOver=2;
             // back on CarPlay / Android Auto during a call (user 2026-12-01: the driver's own way back, the menu entry or a
             // long BACK, after an iDrive key had ended it for this call, or a call that began in iDrive): iDrive's call
             // screens are sent back again from now on, as for a call that began over CarPlay / Android Auto
@@ -1795,8 +1827,7 @@ public:
             if(access(kBehind,F_OK)==0){if(e->behindArrival)e->behind(false);else e->behindOffMs=now_ms()+1000;}
             touch(kRequest);   // the phone for us now
             if(readStatus(&e->running)==kTxtServiceDown)launchService();   // service not running: start it now
-            e->holdLines(e->running);   // before the page's first frame
-            e->holdView(e->running?"hold state: focus, full screen, picture shown":"hold state: focus, full screen, no session (status)");
+            if(!e->arrive())e->holdView("hold state: focus, session");
             e->startPolling(50);
             e->keyWatch.start();
         }
@@ -1808,8 +1839,9 @@ public:
             }
             if(access(kHidden,F_OK)!=0)g_aaLeftMs=now_ms();   // lost the focus with the picture on screen
             if(redirectJump(e))return true;   // iDrive's jump after a redirected key: BACK at once (see kRedirect)
-            // not where the picture comes straight back over iDrive's page: a show request, a call's screens
-            if(now_ms()>=e->showUntilMs&&!g_callUp&&!g_cs.on&&!g_phoneJumpFromMs&&!callCover(e->running,e->holdFocused()))e->behind(e->holdVisible());
+            // not where the picture comes straight back over iDrive's page: a show request, a call's screens, PHONE's jump (also
+            // when nbt_knob's word of the press, kPhoneBack, is there but not read yet: 2 of 8 presses in mecombat's log, 268)
+            if(now_ms()>=e->showUntilMs&&!g_callUp&&!g_cs.on&&!g_phoneJumpFromMs&&access(kPhoneBack,F_OK)!=0&&!callCover(e->running,e->holdFocused()))e->behind(e->holdVisible());
             e->check(150);             // decide after the HMI has finished its transition (see Checker)
         }
         return true;
@@ -1841,9 +1873,13 @@ public:
         // car 2026-12-17: at R, how long iDrive keeps this page on the screen before its camera (the flash)
         plog(visible?"hold visible 1, level":"hold visible 0, level",(int)s->idx);
         if(e->holdFocused())return true;
-        if(visible){readStatus(&e->running);e->holdLines(e->running);}   // coming back: its focus follows up to 0.5 s later (car 2026-12-22)
+        if(visible){readStatus(&e->running);e->arrive(6);e->keyWatch.start();}
         const bool was=access(kBehind,F_OK)==0;
-        if(!callCover(e->running,false))e->behind(visible);
+        // Our own BACK brings the page back (iDrive's jump at PHONE or a redirected key taken off): the picture is still in front
+        // (nbt_decoder hides it after 400 ms only) and stays there. Behind iDrive's window until the focus came, 1-6 ms later, it
+        // was a black flash at each press (mecombat's F33, discussion 268)
+        const bool ownBack=visible&&!g_pdcActive&&now_ms()-g_ownBackMs<1500;
+        if(!ownBack&&!callCover(e->running,false))e->behind(visible);
         if(visible&&!was&&access(kBehind,F_OK)==0)e->behindArrival=true;
         return true;
     }
@@ -1899,7 +1935,13 @@ void callScreenStep(Entry* e,long long now,bool running) {
     }
     if(focused&&!g_cs.driver)g_cs.cpShown=true;
     if(g_backKeyAtMs)return;   // a BACK of ours on its way: judge after it
-    const bool phoneRecent=g_cs.phoneMs&&now-g_cs.phoneMs<2500;
+    // PHONE's jump over CarPlay comes off at once, as without a call (g_phoneJumpFromMs), also when the press hung up: it waited
+    // until the call was over for 1 s, and iDrive's page was there for 0.9 s (mecombat's F33, discussion 268)
+    if(g_cs.phoneMs&&now-g_cs.phoneMs<2500&&!g_cs.driver&&(call?g_cs.cpShown:g_cs.originCp)&&running&&!focused&&!g_pdcActive){
+        g_cs.phoneMs=0;
+        csBack(e,now,"call screen: PHONE jump over CarPlay: BACK to CarPlay");
+        return;
+    }
     if(call){
         g_cs.noCallMs=0;
         if(g_cs.driver||!g_cs.cpShown){   // CarPlay not the call's screen: only a PHONE jump taken off again
@@ -1911,10 +1953,7 @@ void callScreenStep(Entry* e,long long now,bool running) {
         }
         if(running&&!focused&&!g_pdcActive){
             if(!g_cs.lostMs)g_cs.lostMs=now;
-            if(now-g_cs.lostMs>=300&&now-g_cs.actMs>=1500){
-                if(phoneRecent){g_cs.phoneMs=0;csBack(e,now,"call screen: PHONE jump over CarPlay: BACK to CarPlay");}
-                else{g_cs.actMs=now;touch(kShowRequest);plog("call screen: iDrive took the screen during the call: CarPlay back",0);}
-            }
+            if(now-g_cs.lostMs>=300&&now-g_cs.actMs>=1500){g_cs.actMs=now;touch(kShowRequest);plog("call screen: iDrive took the screen during the call: CarPlay back",0);}
         } else g_cs.lostMs=0;
         return;
     }
@@ -1935,11 +1974,8 @@ void callScreenStep(Entry* e,long long now,bool running) {
         if(age>=3000)g_cs.on=false;
         return;
     }
-    if(g_cs.originCp){   // CarPlay stays: iDrive's return when our 090 ended (or a PHONE jump) undone
-        if(running&&!focused&&!g_pdcActive&&now-g_cs.actMs>=1500){
-            if(phoneRecent){g_cs.phoneMs=0;csBack(e,now,"call screen: PHONE jump at the hang-up: BACK to CarPlay");}
-            else{g_cs.actMs=now;touch(kShowRequest);plog("call screen: iDrive took the screen at the call's end: CarPlay back",0);}
-        }
+    if(g_cs.originCp){   // CarPlay stays: iDrive's return when our 090 ended undone
+        if(running&&!focused&&!g_pdcActive&&now-g_cs.actMs>=1500){g_cs.actMs=now;touch(kShowRequest);plog("call screen: iDrive took the screen at the call's end: CarPlay back",0);}
         if(age>=4000){g_cs.on=false;plog(focused?"call screen: done, CarPlay in front":"call screen: done",0);}
         return;
     }
@@ -1979,12 +2015,20 @@ void TargetPoll::run() {
     {
         const unsigned title=g_phoneKind==2?kTxtTitleCarPlay:g_phoneKind==1?kTxtTitleAndroid:kTxtTitleAny;
         if(title!=e->shownTitle){
-            if(!e->shownTitle&&g_side[0])for(unsigned i=0;i<2;++i){const bmw::ImageID side={g_side[i],0x57};e->app->updateModel(6100+i,side);}
+            if(!e->shownTitle&&!g_seeThrough){   // BMW's page: the lines to the right of its left side, each in its row (with an
+                                                 // x of ours iDrive doesn't put them under each other any more)
+                static const int lines[][2]={{kStatusLabel,0},{kStepLabel,0},{1085,1},{848,2},{987,3}};
+                for(unsigned i=0;i<sizeof(lines)/sizeof(lines[0]);++i){
+                    app->setProperty(lines[i][0],kPropX,*new bmw::Parcel(300));
+                    app->setProperty(lines[i][0],kPropY,*new bmw::Parcel(50*lines[i][1]));
+                }
+            }
             bmw::TextID tt(title);app->updateModel(kTitleModel,tt);e->shownTitle=title;
         }
     }
     {   // after the parking assistant (see g_pdcFromAa): iDrive comes back into our app by itself, on the hold state
         const long long now=now_ms();
+        if(pdcOverInFront(g_appOver!=0,e->holdFocused(),now-g_appMs))g_appOver=2;
         if(running&&pdcOverInFront(g_pdcActive,e->holdFocused(),now-g_pdcOnMs)){   // our page in front
             pdcTakenOff();
             if(unlink(kHidden)==0)plog("parking assistant over: picture shown",0);
@@ -2003,6 +2047,11 @@ void TargetPoll::run() {
             plog(e->holdFocused()?"parking assistant off: iDrive brought our page back":
                  "parking assistant off: iDrive did not bring our page back within 6 s",0);
             g_pdcReturnUntil=0;
+        }
+        if(g_pdcReturnUntil&&parkReturnWithoutFocus(e->holdVisible(),e->holdFocused(),now-(g_pdcReturnUntil-6000))){
+            g_pdcReturnUntil=0;
+            touch(kShowRequest);
+            plog("parking assistant off: iDrive shows our page without the focus -> show request",0);
         }
     }
     {   // iDrive's call screens (see kCall)
@@ -2165,6 +2214,7 @@ void TargetPoll::run() {
             }
         }else sessionShowSinceMs=0;
     }
+    cameraMenuPoll(e->holdFocused());   // before a button's request, which takes kLeave away
     if(!holdForKey&&!waitPicture&&access(kShowRequest,F_OK)==0&&!showTooEarly()&&unlink(kShowRequest)==0){
         if(!strncmp(showWhy,"call",4))plog("call screen: the ring brings CarPlay to the front",0);
         // NAV (car 2026-11-18): iDrive opens its navigation ~1.3 s after the key, after the show request has already
@@ -2174,6 +2224,7 @@ void TargetPoll::run() {
         if(running)e->showUntilMs=g_cs.on||!strncmp(showWhy,"redirect",8)?0:now_ms()+4000;   // redirect: see redirectJump
         unlink(kLeave);                    // an iDrive key from before this request (written also while hidden)
         const bool backAsk=!strncmp(showWhy,"back",4);   // the driver's own way in
+        if(buttonEndsCamera(g_pdcActive,g_sideOnly,showWhy))pdcTakenOff("side view or night vision: a button asks for our page, taken as over, gear");
         if(!running&&!backAsk)plog("show request ignored: Android Auto not running",0);
         else if(g_pdcActive&&!strncmp(showWhy,"session",7)&&!e->holdFocused()){
             g_oeMacroSavedHold=kParkAsked;
@@ -2204,14 +2255,15 @@ void TargetPoll::run() {
 void KeyWatch::start() { if(!pending&&e&&e->app&&!e->stopping){pending=true;e->app->post(this,100);} }
 void KeyWatch::run() {
     pending=false;
-    if(!e||e->stopping||!e->app||!e->holdFocused())return;
+    if(!e||e->stopping||!e->app||(!e->holdFocused()&&!e->arriving))return;
     oeProcessLeaveBack(e);
-    if(unlink(kTuiKey)==0){
+    if(e->holdFocused()&&unlink(kTuiKey)==0&&e->fullScreen()){   // a normal page: iDrive had the key itself
         static bmw::Parcel* off=new bmw::Parcel(false);
         e->app->setProperty(kHoldState,kTuiFullscreenProperty,*off);
         touch(kRekey);
         plog("TerminalUI: MENU or a long BACK, normal view, nbt_knob sends the key again",0);
     }
+    if(e->arriving&&access(kBackHeld,F_OK)!=0&&--e->arriving==0)e->holdLines(e->running);
     start();
 }
 
@@ -2783,7 +2835,6 @@ static int oeFindSlot(const unsigned long* vtSlots,int cnt,unsigned long target,
 }
 
 // Resolved build-independent symbols, RTTI offsets, live heap objects, and replacement vtables
-static bool g_securityMenu=false;   // the name taken at this start (speedlock-exempt)
 static unsigned long g_oeSelVt=0,g_oeSelTi=0;
 static unsigned long g_oeSvcVt=0,g_oeSvcTi=0;
 static unsigned long g_oeDescVt=0,g_oeDescTi=0;
@@ -2953,6 +3004,7 @@ static int oeResolve(){
         snprintf(msg,sizeof msg,"oe resolve: selVt=0x%lx svcVt=0x%lx descVt=0x%lx appMgrVt=0x%lx add=0x%lx setVal=0x%lx cmd=%d audioSlot=%d -> %s (%lld ms)",
                  selVt,svcVt,descVt,appMgrVt,add,setVal,cmdId,audioCmdSlot,ok?"OK":"FAIL",now_ms()-t0);
         plog(msg,0);
+        if(!ok)g_oeGiveUp=true;   // it reads the program's own file: looking again (2-4 s of CPU each, 20 times) finds the same
         snprintf(msg,sizeof msg,"oe offsets: selBase=+0x%lx..+0x%lx selProv=+0x%lx selConn=+0x%lx selCtx=+0x%lx svcBsp=+0x%lx svcProv=+0x%lx svcCtx=+0x%lx remIds=+0x%lx map=+0x%lx",
                  selBase,selEnd,selProv,selConn,selCtx,svcBsp,svcProv,svcCtx,remIdsOff,stateMapOff);
         plog(msg,0);
@@ -3030,7 +3082,7 @@ static void oeResolvePluginIdsLocked(){
                 const unsigned long nameStr=((unsigned long(*)(unsigned long))(*(unsigned int*)(appDescVt+12)))(appDesc);
                 char appName[64];
                 if(!oeReadHmiString(maps,nmaps,nameStr,appName,sizeof appName))continue;
-                if(!strstr(appName,"NbtAndroidAuto")&&!(g_securityMenu&&!strcmp(appName,"SecurityMenu")))continue;
+                if(!strstr(appName,"NbtAndroidAuto"))continue;
 
                 // CRemoteApplicationIds is at *(appDesc + g_oeRemIdsOff) (+152 newer NBT, +136 B13322A);
                 // its +g_oeStateMapOff (+128) BST maps remoteId -> global HmiId
@@ -3115,6 +3167,35 @@ static void oeApplyRowLabelLocked(int kind){
     sigaction(SIGSEGV,&old,NULL);
 }
 
+// The page on the left of ours (its parent) is the Multimedia list, where our row is. iDrive had put it under the main menu
+// that only car-sharing cars have (our applicationType): an empty page in every other car (owner's F10, 2026-12-28).
+static void oeSetParentLocked(){
+    // the state manager's page of a StateId: the same code in the HmiMain3D of 2013 and 2014, at another slot (54, 56)
+    static const unsigned char kPageOf[17]={0x55,0x89,0xe5,0x56,0x53,0x8b,0x5d,0x0c,0x8b,0x45,0x08,0x8b,0x88,0xb4,0x01,0,0};
+    if(g_oeSelStateId<=0)return;
+    struct sigaction sa,old; memset(&sa,0,sizeof sa); sa.sa_handler=oeSegvGuard; sigaction(SIGSEGV,&sa,&old);
+    if(sigsetjmp(g_oeJump,1)==0){
+        const unsigned long ctx=g_oeSvcObj+(unsigned long)g_oeSvcCtxOff;
+        const unsigned long sm=((unsigned long(*)(unsigned long,int))(*(unsigned int*)(*(unsigned int*)ctx+16)))(ctx,10);
+        const unsigned int* const smVt=(const unsigned int*)*(unsigned int*)sm;
+        int slot=54;
+        while(slot<=56&&memcmp((const void*)smVt[slot],kPageOf,sizeof kPageOf)!=0)++slot;
+        const unsigned long page=slot<=56?((unsigned long(*)(unsigned long,unsigned long))smVt[slot])(sm,g_oeHoldHmiId):0;
+        const unsigned int* const vt=page?(const unsigned int*)*(unsigned int*)page:NULL;
+        const bool ours=vt&&strcmp((const char*)*(unsigned int*)(vt[-1]+4),"13CRhmiActivity")==0;
+        if(ours){
+            // vt[45]: its list of {next, -, StateId, parent}; vt[46]: the parent when none of a longer list is open
+            for(unsigned int* p=*((unsigned int**(*)(unsigned long))vt[45])(page);p;p=(unsigned int*)p[0])
+                if(p[2]==g_oeHoldHmiId)p[3]=(unsigned int)g_oeSelStateId;
+            ((void(*)(unsigned long,unsigned long,int))vt[46])(page,g_oeHoldHmiId,g_oeSelStateId);
+        }
+        plog(ours?"oe register: on the left of our page the Multimedia list [StateId]":"oe register: our page not found",g_oeSelStateId);
+    } else {
+        plog("oe register: fault while setting the page on the left of ours",0);
+    }
+    sigaction(SIGSEGV,&old,NULL);
+}
+
 // Deferred registration + row label update (runs once integration has assigned our hold state's global HmiId).
 static void oeEnsureDeferredLocked(){
     if(!g_oeHooked)return;
@@ -3127,6 +3208,7 @@ static void oeEnsureDeferredLocked(){
         char msg[160];
         snprintf(msg,sizeof msg,"oe register: addMainTableState(cmd=%d, HmiId=%lu) + row visible",g_oeCmdId,g_oeHoldHmiId);
         plog(msg,0);
+        oeSetParentLocked();
     }
     const int kind=(g_phoneKind==1||g_phoneKind==2)?g_phoneKind:0;
     const int useKind=g_oeTitleHandles[kind]?kind:0;
@@ -3220,11 +3302,13 @@ static const char* const kPdcToggle="/fs/ram3/nbt-aa-pdc-toggle";
 // while it is the active application, and makes a page's application the active one only when the page before it is in the
 // same container. Ours is in one of its own, so the display stayed. Its application is set here as it opens, and the one
 // from before when it closes. After a BACK out of it: at iDrive's next question for the active application, for that
-// comes on iDrive's own thread and our focus does not.
+// comes on iDrive's own thread and our focus does not. The same when iDrive opens our page itself after a camera display
+// over its menu: the side view stayed the active application, and the car's second "side view off" closed it again with
+// the rear camera open by then, our page in front of it for 6 s (harryberlin's F11, 230).
 static lumprobe::PageInfo g_page;
 static unsigned long g_pageEvent=0;       // the home application's function for event -5, 0: not found
 static unsigned long g_lumObj=0;          // iDrive's home application
-static int g_appBefore=-1;
+static int g_appBefore=0;                 // iDrive's own "none" (HmiMain3D 0x98c135c)
 static pthread_t g_appThread;
 
 static void setActiveApp(int app){
@@ -3284,14 +3368,18 @@ static void oeHookActivateMacroApplication(void* self,int macroApp,bool open){
         // so the camera's picture never starts under ours (pdc_state.hpp, docs/DECODER.md "Reverse and the head unit
         // reset"); PDCStatus 1 from the car follows and changes nothing more. The side view and night vision over our
         // page count the same (pdc_state.hpp); no PDCStatus ends those: the close below or our page's focus does
+        const bool rearUnder=rearUnderNext(isPark,g_pdcActive,g_sideOnly,g_oeMacroSavedHold!=0,inMacro,entry.holdFocused());
         if(cameraDisplayOpening(macroApp,open,g_oeMacroApps,g_oeMacroSavedHold!=0)){
+            const bool sideOnly=!isPark&&(!g_pdcActive||g_sideOnly);
             if(!g_pdcActive)pdcFile(1);
             pdcOn("parking assistant: iDrive opens its display, picture hidden at once, Android Auto was on screen");
+            g_sideOnly=sideOnly;
         }
         if(macroApp==g_oeMacroApps[1])sideOpening();   // after pdcOn: our page has to count as hidden
         const bool overOurs=!isPark&&g_oeMacroSavedHold&&g_pageEvent&&g_lumObj;
         if(!inMacro)g_appBefore=curApp;
-        if(overOurs){g_appThread=pthread_self();g_appOver=1;}
+        if(g_pageEvent&&g_lumObj){g_appThread=pthread_self();g_appMs=now_ms();g_appOver=1;}
+        if(rearUnder&&g_pageEvent&&g_lumObj)setActiveApp(g_oeMacroApps[0]);
         if(g_oeOrigActivateMacroApp)
             ((void(*)(void*,int,bool))g_oeOrigActivateMacroApp)(self,macroApp,open);
         if(overOurs)setActiveApp(macroApp);
@@ -3301,6 +3389,7 @@ static void oeHookActivateMacroApplication(void* self,int macroApp,bool open){
     readStatus(&running);
     const bool returnToHold=parkCloseToOurs(g_oeMacroSavedHold,running,access(kLeave,F_OK)==0);
     g_oeMacroSavedHold=0;
+    g_appMs=0;
     {
         char msg[160];
         snprintf(msg,sizeof msg,"oe hook: activateMacroApplication(app=%d, open=0) curApp=%d savedHold=%d web=%d",
@@ -3328,7 +3417,7 @@ static void oeHookActivateMacroApplication(void* self,int macroApp,bool open){
             if(sm){
                 const unsigned long smVt=*(unsigned int*)sm;
                 ((void(*)(void*,unsigned long))(*(unsigned int*)(smVt+52)))(sm,holdId);
-                if(g_appOver){g_appOver=0;setActiveApp(g_appBefore);}
+                if(g_appOver){g_appOver=0;if(inMacro)setActiveApp(g_appBefore);}
                 plog("oe hook: PDC close -> switched directly to hold HmiId",(int)holdId);
                 return;
             }
@@ -4080,9 +4169,91 @@ static void oeTakeoverAttempt(){
     pthread_mutex_unlock(&g_oeMu);
 }
 
+// --- BMW's speed lock (Australia, Hong Kong, Taiwan) -------------------------------------------------------------------
+// While iDrive takes an app in it asks CSpecialAppsHelper::getPreventSpeedLock whether to leave it out of the lock, and BMW's
+// answer is yes for its own SecurityMenu only; every other app goes black there while driving. Ours gets a yes as well. The
+// question comes once, so this is in place before our PluginApp exists; the helper is made earlier, by CHmiGenMain.
+static unsigned long g_lockVtNew[2+32],g_lockObj=0,g_lockVtOrig=0,g_lockOrig=0;
+static bool lockHook(unsigned long self,unsigned long app){
+    static const char kOurs[]="NbtAndroidAuto";
+    const unsigned long s=app?((unsigned long(*)(unsigned long))(unsigned long)(*(unsigned int*)(*(unsigned int*)app+12)))(app):0;
+    if(s&&*(unsigned int*)(s+20)==sizeof kOurs-1){   // a CHmiString (oeReadHmiString), its text elsewhere from 8 characters on
+        const unsigned short* t=(const unsigned short*)(unsigned long)*(unsigned int*)(s+4);
+        size_t i=0;
+        while(i<sizeof kOurs-1&&t[i]==kOurs[i])++i;
+        if(i==sizeof kOurs-1)return true;
+    }
+    return ((bool(*)(unsigned long,unsigned long))g_lockOrig)(self,app);
+}
+// iDrive reads its rules file once, when it builds the first page of any app. With another plug-in before ours that was the
+// car's own file, without our page's rule (rulesLink). BMW's CRuleMaster reads again when the byte at 20 is 0 and keeps what it
+// has. On 2012 software it reads as it is made and has no such byte: not found, left alone.
+static void rulesAgain(const OeMap* maps,int n){
+    static const unsigned char kGet[]={0x55,0x89,0xe5,0x53,0x83,0xec,0x04,0x83,0x3d};   // the function that makes it on first use
+    for(int m=0;m<n;++m){
+        const unsigned char* p=(const unsigned char*)(unsigned long)maps[m].start,*e=(const unsigned char*)(unsigned long)maps[m].end;
+        if(!maps[m].x||maps[m].start>=0x10000000ULL)continue;
+        for(;(p=oeFindBytes(p,e-24,kGet,sizeof kGet))!=0;++p){
+            if(p[13]||p[14]!=0x75||memcmp(p+16,"\x83\xec\x0c\x6a\x18\xe8",6))continue;
+            const unsigned long at=*(const unsigned int*)(p+9),obj=oeInMaps(maps,n,at,0)?*(unsigned int*)at:0;
+            const unsigned long vt=oeInMaps(maps,n,obj,0)?*(unsigned int*)obj:0,ti=oeInRodata(maps,n,vt-4)?*(unsigned int*)(vt-4):0;
+            const unsigned long name=oeInRodata(maps,n,ti)?*(unsigned int*)(ti+4):0;
+            if(!oeInRodata(maps,n,name)||strcmp((const char*)name,"11CRuleMaster"))continue;
+            volatile unsigned char* const read=(volatile unsigned char*)(obj+20);
+            for(int i=0;i<50&&!*read;++i)usleep(20000);   // reading right now: until it is through
+            *read=0;
+            plog("rules: another app came first, iDrive reads them again",0);
+            return;
+        }
+    }
+}
+static bool speedLockTry(){   // false: a memory fault
+    const long long t0=now_ms();
+    OeMap* maps=(OeMap*)malloc(1024*sizeof *maps);
+    if(!maps)return true;
+    volatile bool done=false;
+    pthread_mutex_lock(&g_oeMu);
+    const int n=oeMaps(maps,1024);
+    struct sigaction sa,old; memset(&sa,0,sizeof sa); sa.sa_handler=oeSegvGuard; sigaction(SIGSEGV,&sa,&old);
+    if(sigsetjmp(g_oeJump,1)==0){
+        const unsigned long name=oeFindStr(maps,n,"18CSpecialAppsHelper"),vt=name?oeVtableByRtti(maps,n,name):0;
+        const int cnt=vt?oeCopyVtable(maps,n,vt,g_lockVtNew,32):0;
+        int slot=-1;
+        for(int i=0;i<cnt&&slot<0;++i)   // the function gives its own name to BMW's assert, 22 bytes from its start; not further:
+            for(int k=0;k<24&&slot<0;++k){   // that could be the next function's
+                const unsigned char* c=(const unsigned char*)g_lockVtNew[2+i]+k;
+                const unsigned long str=*(unsigned int*)(c+1);
+                if(*c==0x68&&oeInRodata(maps,n,str)&&!strcmp((const char*)str,"getPreventSpeedLock"))slot=i;
+            }
+        for(int m=0;m<n&&slot>=0&&!g_lockObj;++m){
+            if(!maps[m].w||maps[m].start<vt)continue;   // the heap is above the program, the threads' stacks below it
+            for(unsigned long p=(unsigned long)maps[m].start;p+8<=maps[m].end;p+=4)
+                if(*(volatile unsigned int*)p==vt&&oeInMaps(maps,n,*(volatile unsigned int*)(p+4),0)){g_lockObj=p;break;}
+        }
+        if(g_lockObj){
+            g_lockVtOrig=vt;
+            g_lockOrig=g_lockVtNew[2+slot];
+            g_lockVtNew[2+slot]=(unsigned long)&lockHook;
+            *(volatile unsigned int*)g_lockObj=(unsigned int)(unsigned long)&g_lockVtNew[2];
+        }
+        rulesAgain(maps,n);
+        char msg[160];
+        snprintf(msg,sizeof msg,"speed lock: vtable 0x%lx, slot %d, object 0x%lx -> %s (%lld ms)",vt,slot,g_lockObj,
+                 g_lockObj?"our app is let through":"left alone",now_ms()-t0);
+        plog(msg,0);
+        done=true;
+    } else plog("speed lock: memory fault while looking",0);
+    sigaction(SIGSEGV,&old,0);
+    pthread_mutex_unlock(&g_oeMu);
+    free(maps);
+    return done;
+}
+// iDrive may give heap back while we look (seen in a car's log, in the display settings' search): up to three times
+static void speedLockHook(){ for(int i=0;i<3&&!speedLockTry();++i){} }
+
 static void oeRestoreVtables(){
     pthread_mutex_lock(&g_oeMu);
-    if(g_oeHooked||g_oeAppMgrHooked||g_lumObj){
+    if(g_oeHooked||g_oeAppMgrHooked||g_lumObj||g_lockObj){
         struct sigaction sa,old; memset(&sa,0,sizeof sa); sa.sa_handler=oeSegvGuard; sigaction(SIGSEGV,&sa,&old);
         if(sigsetjmp(g_oeJump,1)==0){
             if(g_oeSvcObj&&g_oeSvcVtOrig&&*(volatile unsigned int*)g_oeSvcObj==(unsigned int)(unsigned long)&g_oeSvcVtNew[2])
@@ -4105,6 +4276,8 @@ static void oeRestoreVtables(){
                 *(volatile unsigned int*)g_oeAppMgrObj=(unsigned int)g_oeAppMgrVtOrig;
             if(g_lumObj&&g_lumVtOrig&&*(volatile unsigned int*)g_lumObj==(unsigned int)(unsigned long)&g_lumVtNew[2])
                 *(volatile unsigned int*)g_lumObj=(unsigned int)g_lumVtOrig;
+            if(g_lockObj&&*(volatile unsigned int*)g_lockObj==(unsigned int)(unsigned long)&g_lockVtNew[2])
+                *(volatile unsigned int*)g_lockObj=(unsigned int)g_lockVtOrig;
             for(int k=0;k<g_lumSubCount;++k){
                 const unsigned long subObj=g_lumObj+(unsigned long)g_lumSubOff[k];
                 if(g_lumObj&&g_lumSubVtOrig[k]&&*(volatile unsigned int*)subObj==(unsigned int)(unsigned long)&g_lumSubVtNew[k][2])
@@ -4117,6 +4290,7 @@ static void oeRestoreVtables(){
         sigaction(SIGSEGV,&old,NULL);
         g_oeHooked=false;
         g_oeAppMgrHooked=false;
+        g_lockObj=0;
         g_lumObj=0;
         g_lumVtOrig=0;
         g_lumSubCount=0;
@@ -4267,12 +4441,11 @@ void rulesLink() {
     const unsigned unblocked=rulespatch::layerUnblocked(views,vn);
     plog("rules: the layer's unblocked property in the car's widget file (0: not found, our page not see-through)",(int)unblocked);
     unsigned char* in=wholeFile(kRulesFile,&n);
-    plog("rules: the page's side pictures",in&&rulespatch::sidePictures(in,n,g_side)?(int)g_side[0]:0);
     if(!in){free(views);plog("rules: the car's file cannot be read, the lists stay plain; errno",errno);return;}
     rulespatch::Buf out;rulespatch::bufInit(out);
     const rulespatch::Result r=rulespatch::patch(in,n,views,vn,unblocked,out,&made);
     free(in);free(views);
-    // made: 1 the ticked row's rule, 2 the two-line row's, 4 our page see-through
+    // made: 1 the ticked row's rule, 2 the two-line row's, 4 our page see-through, 8 our entry in Multimedia (2012 software)
     if(r==rulespatch::kAlready){g_seeThrough=(made&rulespatch::kMadeSeeThrough)!=0;plog("rules: ours are there (linked before in this start), which",(int)made);}
     else if(r==rulespatch::kNothing)plog("rules: this car has none of the widgets, the lists stay plain; bytes",(int)n);
     else if(r!=rulespatch::kPatched)plog("rules: the car's file is not as expected, the lists stay plain; bytes",(int)n);
@@ -4321,10 +4494,8 @@ static bmw::IPluginApp* createImpl(bmw::IDispatcher& d,const char* name,const bm
         plog("unproven slot: holding splash 20 s for notice startup",20);
         sleep(20);
     }
-    g_securityMenu=flagSet(kFlagSpeedlockExempt);
-    const char* regName=g_securityMenu?"SecurityMenu":name;
-    if(g_securityMenu)plog("speedlock-exempt: registering PluginApp as SecurityMenu",1);
-    bmw::PluginApp* app=new bmw::PluginApp(d,bmw::BasicString<char>(regName),p,c);
+    speedLockHook();
+    bmw::PluginApp* app=new bmw::PluginApp(d,bmw::BasicString<char>(name),p,c);
     entry.app=app;entry.stopping=false;entry.polling=false;entry.checker.e=&entry;entry.checker.pending=false;entry.verifier.e=&entry;entry.verifier.pending=false;
     entry.focusMask=entry.visibleMask=0;
     entry.backAdvanced.app=app;entry.backAbout.app=app;entry.backDr.app=app;
