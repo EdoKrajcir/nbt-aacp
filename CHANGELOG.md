@@ -9,19 +9,29 @@ Settings > About shows it for each slot.
 Mostly fixes for things you reported, less CPU, and 6WA clusters that set themselves up. "Car" below means the thing itself was
 seen in a car, "host" that it was only tested on a PC or in the emulator.
 
+### Controller
+
+- **Android Auto: the touchpad on the controller can move a cursor** (test, off by default, Settings > Interaction): push taps
+  at the cursor, turning zooms there, the pad's right edge scrolls. Not tried in a car yet
+  ([docs/CAR_INPUTS.md](docs/CAR_INPUTS.md), touch-cursor): host.
+
 ### Cluster and head-up display
 
-- **6WA clusters need no option files any more.** The plug-in finds out by itself which one it is (right half or all the way
-  across), where it sits on the MOST bus and whether the guidance is on the HUD. Your files still work, and
+- **6WA clusters need no option files any more.** The plug-in finds out by itself which one it is (6WA-extended or
+  6WA-full), where it sits on the MOST bus and whether the guidance is on the HUD. Your files still work, and
   `cluster-f15-hud-off` and `guidance-active-off` switch the new part off (logisk, #304): car (F10 and X3 F25 with
-  the full 6WA, F32 with the right half one, no files set).
-- **Full 6WA: the speed limit and the alert moved left of the arrow.** A right turn went through them (logisk, #304): host.
+  the 6WA-full, F32 with the 6WA-extended, no files set).
+- **6WA-extended with a head-up display: the arrow is whole from the start.** It came cut off in the HUD until you switched the HUD
+  off and on once. It also moves at once now when you switch the HUD on or off during a route, and it shows in the cluster
+  when the HUD is on but the guidance is not (mecombat, Deadlesszombie, ghreyy59 and logisk, discussion 268): car (F33, F82, and F30
+  also after sleep).
+- **6WA-full: the speed limit and the alert moved left of the arrow.** A right turn went through them (logisk, #304): host.
+- **6WA-full: no black box behind the arrow, whole roundabouts, and no bar before 320 m.** Close to a turn the arrow had a black
+  background, a roundabout was filled in to the middle, and the bar was there all the time. The exit number is in the ring
+  now (found by dontpannic88 and KontraCity, discussion 102): car (four cars with the 6WA-full, one of them with a head-up display).
 - **Android Auto: no big turn arrow for a moment when the next turn is still far.** The phone sends a turn and its distance
   one after the other, and the new turn was drawn with the old one's last metres. It now waits for its own distance, 1.5 s
-  at most: host.
-- **New option: Navigation > Prefer top-down view of roundabouts** (off by default). On a 6WA and its head-up display a near
-  roundabout is drawn from above with your way through it, instead of a ring with the exit's number, when the phone sends
-  the exit's angle: host.
+  at most (EdoKrajcir, #360): car (F36, 6WA-extended with a head-up display, and kaiserdj's MINI F56).
 - **Trip data, recent calls and favourites also show in cars whose cluster sits at MOST address 0102** instead of 0101 (found
   by T3GGS, discussion 287): host. T3GGS put 0102 in by hand and has both lists: car (X3 F25).
 - **Wireless CarPlay: the arrow no longer goes away 60 s after the start,** for up to 5 s, and iDrive's recent calls,
@@ -33,15 +43,35 @@ seen in a car, "host" that it was only tested on a PC or in the emulator.
   up over it and stayed (found by bartekbilin, discussion 40): host.
 - **Reject in the cluster declines a CarPlay call.** It did nothing: our message to the iPhone had its two parameters the wrong
   way round (bartekbilin's log and logisk's hint, discussion 40): host.
+- **Roller on the steering wheel during a call on the car's own telephone: left to iDrive.** With Android Auto our track list went
+  over the call in the cluster, and ten seconds later it wiped the call too (found and fixed by kaiserdj, #415): car (MINI F56).
+- **Roller on the steering wheel with the radio on: a long push no longer opens our overlay menu.** iDrive gets the roller too,
+  so every turn in the menu changed the station. Choose the overlay in Settings then (found by harryberlin, discussion 319):
+  car (F11, 6WB, Android Auto, a first test).
+- **The lane row comes back during a route.** It was switched on once, when the guidance started, and stayed away for the rest of
+  the drive if anything hid it. Now every new lane picture switches it on again (buzzer, discussion 369): host.
 - **A 6WB retrofitted into a car still coded for a 6WA gets its arrows by itself.** iDrive's own navigation goes by the coding
   (`KOMBI_AUFLOESUNG` in HU_NBT 3000) and never asks the cluster; ours follows it now, no `cluster-6wa` file needed (znaximus and
-  5yjd48s9v2-commits, discussion 156): host. Coding it to active gives the full 6WB layout.
+  5yjd48s9v2-commits, discussion 156): host. Also when the cluster answers for a head-up display without having one, as in
+  5yjd48s9v2-commits' F11 and Ayhan5818's car (discussion 301): host. The full 6WB layout needs that value active and the
+  cluster's own `NAVI_NBT_ENABLE` (KOMBI 3000) on "NBT display" (Ayhan5818 and ghreyy59, discussion 301): car (Ayhan5818's).
+- **A 6WB with the file `cluster-6wa` that isn't awake yet at the start gets its arrows too.** It was asked only once whether it is a
+  6WB, and r56jar's refused right then, so the arrows went where it shows nothing. Now it's asked again while a phone is connected
+  (r56jar's log, idea by ghreyy59, discussion 383): host.
+- **One name for each cluster, everywhere: basic, 6WA-extended, 6WA-full and 6WB.** The README shows a photo of each, so you can
+  see which one you have.
 
 ### Early NBT software (2012, early 2013)
 
+- **Music on the normal playback method with 2013 software (B13185A, B13322A).** It was silent there and only Legacy (F6) worked.
+  That sound input has 8 channels: BMW's 2014 software plays the first two, the 2013 one plays from the third on, and we only filled
+  the first two. Now both pairs are filled, the way BMW's own player does it (#348): car (F10 and F31 with
+  B13185A, F11 with B13322A).
 - **Controller, sound switching and cluster work.** They stayed dead, because we asked BMW's service for version 4.4 and it is
   4.3 there; now we ask for 4.3 everywhere, which newer units accept too (measured by Djanlu90,
   JayJay3071/nbt-android-auto #203): host.
+- **Less load at the start with 2012 software.** It has no Online Entertainment, and we looked for it 20 times in a row, 2 to 4 s of
+  full CPU each, just while CarPlay was starting (MrMobbss's logs, #348): host.
 - **Android Auto starts.** It refused every phone, because two BMW programs it wants out of the way don't exist there (found
   in f20bmw2013's logs, JayJay3071/nbt-android-auto #269): host.
 
@@ -56,6 +86,10 @@ seen in a car, "host" that it was only tested on a PC or in the emulator.
 
 - **From one camera to the next:** rear camera, side cameras, rear camera again, and closing it left you on iDrive's own page.
   The second one forgot that CarPlay or Android Auto was under the first (found by harryberlin, discussion 230): host.
+- **CarPlay or Android Auto no longer comes up over the rear camera.** After MENU out of the side cameras iDrive still took them
+  for open, and closed them once more when the rear camera was already there (harryberlin's log, discussion 230): host.
+- **Buttons work again after MENU out of the side cameras or night vision.** NAV, MEDIA, TEL and a long BACK did nothing until
+  CarPlay or Android Auto came up another way (harryberlin's log, discussion 293): host.
 
 ### Phone and Wi-Fi
 
@@ -75,6 +109,14 @@ seen in a car, "host" that it was only tested on a PC or in the emulator.
   second started the wait again each time, so its last picture stayed (from NBT-AAD, Tom Pryor): host.
 - Android Auto: leftovers of an unfinished message no longer get into the next one, and messages over 16 KB go out in parts
   (from NBT-AAD, Pawel Stryjewski): host.
+- **A phone on the cable that isn't ticked: the screen says so,** and where to tick it, instead of "No phone connected"
+  (kaiserdj, #414): car (MINI F56).
+- **The navigation voice no longer stutters with "Mute audio when announcing navigation" ticked (CarPlay).** On F3 it was written 2
+  to 3 % slower than the car plays it. It goes out at the music's rate now, so nothing is converted twice (tofandao-stack's logs,
+  OrpheeGT's idea, logisk, #405): car (F10). And the next bit of sound is due from when the last one was due, not from when we were
+  done with it, as Android Auto has had it since 21 December: host.
+- **Unticking an iPhone in Settings > Connections > Wireless ends its CarPlay.** Only its Bluetooth link went, the CarPlay on Wi-Fi
+  went on till the end of the drive (allexxm2003-crypto, #249): host.
 - **The picture no longer freezes for good when the phone drops off the cable and comes back.** In a car without a Wi-Fi stick
   and with a phone ticked for wireless, the car's own Wi-Fi module is started 10 s after the cable phone is gone. When the
   phone came back within the 7 s that takes, we killed BMW's tool halfway, and the head unit's network program crashed
@@ -82,6 +124,14 @@ seen in a car, "host" that it was only tested on a PC or in the emulator.
   off: host.
 - **Two more Wi-Fi sticks: TP-Link Archer T2U v3 and T2U Plus.** The same chip as the T2U Nano (Dess1e, #242; S1rWellingt0n,
   #312): car (CarPlay, F32, each on an older build with the ID added).
+- **Waze on CarPlay in miles, feet or yards.** "0.3 mi" was read as 3 metres, so the cluster and the head-up display showed 0 m,
+  and in feet or yards the whole card was dropped, arrow and street too. Kilometres with a point were wrong as well: "1.2 km" was
+  read as 2 (found by AlexGrm203, discussion 327): car (F36, wireless).
+- **Waze's roundabouts in left-hand traffic had no arrow,** only the distance and the street: their picture goes round the
+  other way. They are drawn clockwise now, as Apple Maps' already were. On Waze's black card a roundabout was not known in
+  right-hand traffic either, and nor was one left three quarters round (found by AlexGrm203, discussion 327): car (F36 with
+  HUD, on the left), right-hand traffic: host. One with its exit's number in it looks the same both ways round: it is drawn
+  clockwise once one without a number was seen clockwise (found by ghreyy59, #397): host, with the readings of AlexGrm203's drive.
 - **Android Auto on a still screen stays.** TEL's phone list went after 5 s and left iDrive's empty page: the phone sends no
   new picture while nothing moves, and we took that for a phone that is gone (EdoKrajcir, #318): host (the cause
   seen in a car's log, F36, NBT_L15184A).
@@ -98,14 +148,27 @@ seen in a car, "host" that it was only tested on a PC or in the emulator.
   (zikson, #291): car (F10, NBT_O16255A, by eye, before the last clean-up of the code), reversing not driven.
 - **Night mode stays dark when the ignition goes off.** The phone's picture turned white, as the car switches its lights off
   then. Lights off while driving counts after 2 s (found by KrIsKa7a, JayJay3071/nbt-android-auto #262): host.
+- **Android Auto's encryption takes about 30 % less of the processor** (1353 to 967 cycles for 16 bytes in 32-bit code on a PC): a bigger table
+  of Mbed TLS that was switched off (measured after OrpheeGT's numbers, #408): host.
 - **CarPlay's picture is decrypted and converted where it arrived,** without two more copies of every frame: less memory and
   less to do per picture (Westuuu, #215): car (F10, wireless, 10,595 pictures without a fault).
+- **"Limit display rate to 30 FPS" no longer leaves a black screen.** The setting still asks the phone for 30 pictures a second, but
+  the car's own video stream stays at 60, as without it: at 30 it stopped for good in every log we have of it (445990772,
+  discussion 418): host.
 - **The volume popup leaves no hole in the trip box or the FPS counter** when it moves or goes away (willytheazn, #185): host.
+- **The page before a phone is connected looks like one of iDrive's own.** Title and text sit where iDrive's lists have them, the clock is
+  there, and the hints are short: "Press OPTION for settings", "Hold BACK for iDrive". It is built from the car's own page file; a car
+  whose file is different (2012 and early 2013 software) keeps BMW's blue sides, with the same short hints (valinet and ghreyy59, discussion 267): emulator.
+- **One small volume bar at the top, in the phone's own style, white by day and dark at night.** With Android Auto it is after
+  Material 3's slider, between the turn banner and the media card (zikson, #374): car (F10, by eye, on 2026.12.24.150's code).
+  With CarPlay it looks like the iPhone's own (ghreyy59): host. The big imitation of BMW's bar is gone, and so is Sound >
+  "Show volume changes": there is nothing left to choose, so a car that had it on "Disabled" gets the bar too.
 
 ### Australian and Hong Kong cars
 
-- **The picture can show outside Park.** Developer Options > "Bypass AU/HK app speed-lock", off by default, after a restart
-  (Metsavend, #321; tested by jacksonattwood, discussion 320): car (Android Auto, F15, about an hour).
+- **The picture shows outside Park, with nothing to set.** iDrive asks BMW's own code which apps to leave out of the speed lock,
+  and ours gets a yes there now. The checkbox "Bypass AU/HK app speed-lock" of the pre-releases is gone (valinet's idea; first
+  done by Metsavend, #321, and driven for about an hour by jacksonattwood, discussion 320): host.
 
 ### Installer and web page
 
@@ -127,7 +190,9 @@ seen in a car, "host" that it was only tested on a PC or in the emulator.
   buzzer, discussion 294): host.
 - **Android Auto's log is about two thirds smaller:** pings, navigation and voice frames are logged now and then, not every
   one, so the start of a session stays in it longer (willytheazn, #183): host.
-- **Save logs:** `overview.txt` lists the CPU time of every thread.
+- **Persistent logging keeps the Bluetooth log too** (`btlink.log`), with a line before each connect, so it is there after a restart
+  (jacksonattwood, discussion 419): host.
+- **Save logs:** `overview.txt` lists the CPU time of every thread and how much of each of BMW's CPU budgets is used.
 
 ## 2026.12.25.154
 
@@ -323,7 +388,7 @@ switched on.
 - 6WB HUD: more than 700 m before a turn the distance's "km" ran into the small arrow. BMW's own layout from 700 m on,
   with the distance further left, is now used all the way: simulated.
 - The web page's Live view shows the instrument cluster as we draw it: the guidance (rebuilt from the commands that
-  went to the cluster, placed as on a plain 6WA) or our list (calls, track, overlay menu), and has the steering wheel's
+  went to the cluster, placed as on a 6WA-extended) or our list (calls, track, overlay menu), and has the steering wheel's
   roller (up, push, down) for those lists; the iDrive controller on one side (its turn buttons either side of the
   cross, as before), the cluster with the roller on the other: host (the page drawn in a browser), not yet in a car.
 - The web page's messages and questions (reboot, replace files, install, the menu's confirmations, the microphone's
@@ -343,7 +408,7 @@ switched on.
   the right, mirrored: host.
 - The speed sign is drawn last, over everything, with a 3.5 px black outline, the alert first (under the sign's edge
   where they meet, as BMW's own signs); sharp turns' near views at 95 %: host.
-- The lane row in a plain 6WA's wide area ends at x 196, where BMW's bar starts; 7 or 8 lanes made smaller to fit: host.
+- The lane row in a 6WA-extended's picture area ends at x 196, where BMW's bar starts; 7 or 8 lanes made smaller to fit: host.
 - While Waze computes its route again ("Rerouting", "Proceed to route" on the AltScreen) the cluster keeps the card it
   shows, as long as Waze does; it went blank at each recalculation. An empty AltScreen (the navigation ended) still
   clears it: host (the recorded drive W1: every whole "Rerouting" / "Proceed to route" picture read so, the cards
@@ -586,7 +651,7 @@ switched on.
   `test_screen_nav_pictures_host.c` reads a folder of the reader's snapshots with the expected readings (the owner's
   pictures stay out of git).
 - **6WA: BMW's pictures in their whole field (car, one 6WA):** BMW's 6WA pictures and lane row fill x -1..225,
-  y 0..160 (`--boxes` on the car), the area 0x09 / 0x0A, not the 0x05 / 0x06 box. With BMW's shapes a plain 6WA now
+  y 0..160 (`--boxes` on the car), the area 0x09 / 0x0A, not the 0x05 / 0x06 box. With BMW's shapes a 6WA-extended now
   draws there: BMW's lane row below the cluster's band (y 128..160), the speed sign at x 146..198 (64 sides, ring 19 %
   of its radius, palette 0x04 white, 0x0B red, 0x0A black), the alert under it, BMW's bar 0x16 from 320 m, the street
   in the text line 0x02. A 6WA draws filled polygons only: BMW's lines go as one band a segment, its circles as

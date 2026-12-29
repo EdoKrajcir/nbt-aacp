@@ -536,6 +536,27 @@ running and no phone connected:
 
 **Send back:** the answers to 1-4 (a photo of the box if you can) and the output of step 5.
 
+## touch-cursor
+
+**Unknown:** whether an NBT's controller sends the letters it recognises (C45, known from an i3 only), whether Android Auto's highlight follows places on the touch pad, whether the phone takes two fingers for the
+zoom (the touch screen is declared as type 2), and whether the speed feels right.
+
+**In the car,** Android Auto in full screen, Settings > Interaction > "Touchpad moves a cursor in Android Auto (test)" on,
+then the phone connected again:
+
+1. Slide a finger over the pad: does a round cursor come up in the middle and follow it? Gone 5 s after the last move?
+2. Does Android Auto's highlight jump to the button under the cursor? Push: is that button taken?
+3. On the map: turn right and left. Does it zoom, and at the cursor?
+4. In a list: slide along the pad's right edge, up and down.
+5. Write a letter on the pad, slowly, then two more (only the log takes them for now).
+6. The log:
+```
+%CAR% "grep -e Pad -e Cursor /fs/ram3/nbt-aa-native/knob.log | tail -200; grep -h -e 'touch pad' -e 'touch ->' /fs/ram3/nbt-aa-native/*.log | tail -60"
+```
+For tests the file `touch-cursor` in the package folder may hold `speed=150 focus=0` (percent; no highlight that follows).
+
+**Send back:** the answers to 1-5 and the output of step 6.
+
 ## How the answers come back
 
 Paste the outputs into the conversation (or attach the files fetched with `%CAR% "cat ..." > file`), each under the

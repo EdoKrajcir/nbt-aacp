@@ -20,6 +20,7 @@
 #include "aa_session.hpp"
 #include "aa_media_out.hpp"
 #include "aa_mic.hpp"
+#include "day_night.h"
 #include "decoder/nbt_picture_stale.h"
 #include <sys/socket.h>
 #include <sys/select.h>
@@ -870,11 +871,12 @@ const char* const kInputFifo = "/fs/ram3/nbt-aa-native/input.fifo";
 // NBT has no day/night car data property, so the HMI plugin writes CDS controls.headlights to kHeadlightsFile (nightPoll) as
 // '{"headlights":N}'; 0 = day, anything else = night. Returns 1 night, 0 day, -1 unknown (Automatic without the
 // headlights' value, or an error answer: keep what the phone has). Checked once a second, so a change applies at once.
-const char* const kHeadlightsFile = "/fs/ram3/nbt-aa-night";
-const char* const kColorSchemeFile = "/var/opt/hmi/data/rw/NbtAndroidAutoRT/color-scheme";
+// The rule is day_night.h's (nbt_decoder.c takes the same for Android Auto's volume look).
+const char* const kHeadlightsFile = NBT_DAY_NIGHT_HEADLIGHTS;
+const char* const kColorSchemeFile = NBT_DAY_NIGHT_SCHEME;
 int car_night()
 {
-    char b[96];
+    char b[NBT_DAY_NIGHT_TEXT];
     {
         const int cfd = open(kColorSchemeFile, O_RDONLY);
         if (cfd >= 0) {
@@ -882,8 +884,8 @@ int car_night()
             close(cfd);
             if (cn > 0) {
                 b[cn] = 0;
-                if (!strncmp(b, "night", 5)) return 1;
-                if (!strncmp(b, "day", 3)) return 0;
+                const int forced = nbt_day_night(b, 0);
+                if (forced >= 0) return forced;
             }
         }
     }
@@ -895,13 +897,7 @@ int car_night()
     if (n <= 0)
         return -1;
     b[n] = 0;
-    const char* p = strstr(b, "\"headlights\":");
-    if (!p)
-        return -1;
-    p += 13;
-    if (*p < '0' || *p > '9')
-        return -1;
-    return atoi(p) != 0 ? 1 : 0;
+    return nbt_day_night(0, b);
 }
 
 // The car's position for Android Auto (Features "Use the car's GPS for Android Auto *": boot.sh sets NBT_CAR_GPS=1;
@@ -1003,6 +999,26 @@ bool allowed_key(unsigned k)
            k == 65536 || k == 65537 || k == 65538 || k == 65540;
 }
 
+// nbt_knob's cursor (knob/pad_cursor.hpp): "T <3 touch screen, 7 touch pad> <action> <index> <fingers> <x> <y> [<x> <y>]"
+void touch_line(const char* line, nbt::AASession& session)
+{
+    int surface = 0;
+    nbt::TouchEventOut e;
+    memset(&e, 0, sizeof(e));
+    const int got = sscanf(line, "T %d %d %d %d %d %d %d %d", &surface, &e.action, &e.index, &e.n, &e.p[0].x, &e.p[0].y,
+                           &e.p[1].x, &e.p[1].y);
+    if ((surface != 3 && surface != 7) || e.n < 1 || e.n > 2 || got != 4 + 2 * e.n || e.index < 0 || e.index >= e.n ||
+        !(e.action >= 0 && e.action <= 6 && e.action != 3 && e.action != 4))
+        return;
+    e.pad = surface == 7;
+    for (int i = 0; i < e.n; ++i) {
+        if (e.p[i].x < 0 || e.p[i].y < 0 || e.p[i].x >= (e.pad ? 240 : 1280) || e.p[i].y >= (e.pad ? 240 : 720))
+            return;
+        e.p[i].id = i;
+    }
+    session.postTouchEvent(e);
+}
+
 struct InputLines {
     char b[256]; // partial line buffer
     size_t n;
@@ -1025,7 +1041,9 @@ void handle_input(int fd, InputLines& in, nbt::AASession& session)
             char kind = 0;
             unsigned key = 0;
             int value = 0;
-            if (sscanf(start, "%c %u %d", &kind, &key, &value) == 3 && allowed_key(key)) {
+            if (*start == 'T')
+                touch_line(start, session);
+            else if (sscanf(start, "%c %u %d", &kind, &key, &value) == 3 && allowed_key(key)) {
                 if (kind == 'R' && key == 65536 && value >= -20 && value <= 20 && value)
                     session.postRelativeEvent(key, value);
                 else if (kind == 'K' && (value == 0 || value == 1))

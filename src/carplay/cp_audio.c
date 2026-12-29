@@ -41,16 +41,16 @@
  * the output moved to f3 on 2026-12-06; one interpolation until then). So with that output the mix always runs at
  * the output's 44.1 kHz: resample() and fill_multi() then hand every sample on as it came (host test
  * test_audio_rate_host.c), and a 48 kHz stream is converted once. Not at this rate: the call ring in shared memory
- * (CALLSHM_RATE) and the stereo outputs (STEREO_RATE); the times below given in samples (duck, fades, the gain's
+ * (CALLSHM_RATE) and input_stereo_1 (STEREO_RATE); the times below given in samples (duck, fades, the gain's
  * release) are 9 % longer at 44.1 kHz and the gain's crossover is at 230 Hz.
  * Sound quality (2026-12-13): music from the iPhone at 44.1 kHz (wired, which /info now asks for: cp_airplay.c) leaves
  * here as it came, bit for bit, at the level setting's 0 dB and below 0 dB only scaled (lim_process). Every conversion
- * that is left (a 48 kHz or speech stream into the mix, the mix to the 48 kHz prompt output) goes through the polyphase
- * filter of hq_resample.h (flat to 20 kHz, images and aliases 100 dB down) instead of a straight line between two
- * samples; the call ring keeps its own step (speech, and the ring's samples must not change). */
+ * that is left (a 48 kHz or speech stream into the mix, the mix to a prompt output that only takes 48 kHz) goes
+ * through the polyphase filter of hq_resample.h (flat to 20 kHz, images and aliases 100 dB down) instead of a straight
+ * line between two samples; the call ring keeps its own step (speech, and the ring's samples must not change). */
 static int g_rate = 48000;
 #define RATE g_rate
-#define STEREO_RATE 48000   /* input_stereo_1 / input_stereo_3 */
+#define STEREO_RATE 48000   /* input_stereo_1; input_stereo_3 too unless the mix runs at 44.1 kHz (out_open) */
 #define SOURCE_FILE "/fs/ram3/nbt-aa-source"
 #define PROMPT_REQUEST "/fs/ram3/nbt-aa-prompt"
 #define PROMPT_READY "/fs/ram3/nbt-aa-prompt-ready"
@@ -1019,13 +1019,16 @@ void audio_feedback(struct bp* streams, unsigned long long ntp)
 /* ---- the outputs ----
  * F3 (user 2026-12-04/06, OrpheeGT's finding): our music plays as main source f3, iDrive's Online Entertainment 1,
  * instead of f6 (GitHub issue #73: in cars with rear-seat screens f6 belongs to the rear and the car refuses it, so no
- * music). f3 plays io-amp input input_multich_0, which takes 8 channels, 16-bit, 44.1 kHz: left on channel 0, right on
- * 1, zeros on 2..7, in 4096-byte buffers (256 frames, 5.8 ms; 11 in flight = about 64 ms of reserve as before, 3 if the
- * input refuses 11). Only the first program to open that input is heard: it is opened at the session start and kept
- * open, and nbt_knob asks for f3 only once /fs/ram3/nbt-aa-out-open says so. The mix runs at this output's rate
- * (g_rate, above). The car accepted f3 on 2026-11-18 (no OE coding). */
+ * music). f3 plays io-amp input input_multich_0, which takes 8 channels, 16-bit, 44.1 kHz, in 4096-byte buffers (256
+ * frames, 5.8 ms; 11 in flight = about 64 ms of reserve as before, 3 if the input refuses 11). As BMW's own player fills
+ * it (audio-device-stereo-downmix in io-media-cinemo.cfg): a stereo mix on channels 0 / 1, the sound itself from channel
+ * 2 on (stereo: 2 / 3), and its layout with the first write. BMW's 2014 software plays f3 from 0 / 1, its 2013 software
+ * from 2 on, where we sent zeros until 2026-12-27: no sound. Only the first program to open that input is heard: it is
+ * opened at the session start and kept open, and nbt_knob asks for f3 only once /fs/ram3/nbt-aa-out-open says so. The
+ * mix runs at this output's rate (g_rate, above). The car accepted f3 on 2026-11-18 (no OE coding). */
 #define MULTI_RATE 44100
 #define MULTI_CHANNELS 8
+#define MULTI_STEREO 0xb0100800u   /* write flags: stereo, 44.1 kHz; the library keeps them for the later writes */
 #define OUT_OPEN_FLAG "/fs/ram3/nbt-aa-out-open"   /* the main output is open: nbt_knob asks for f3 after it */
 #define OUT_WANT_FLAG "/fs/ram3/nbt-aa-out-want"   /* nbt_knob asks us to open input_multich_0 before switching to f3 */
 #define AUX_SOURCE_FILE "/fs/ram3/nbt-aa-auxsource"
@@ -1048,13 +1051,13 @@ static volatile int g_audio_stop;
 static int g_elsewhere, g_ready;   /* prompts to the prompt output / b8 is built; under g_m */
 static double g_duck = 1.0;
 
-static int out_open_with(struct out* o, unsigned buffers)
+static int out_open_with(struct out* o, unsigned buffers, unsigned stereo_rate)
 {
     struct a2i_config c;
     int r;
     memset(&c, 0, sizeof(c));
     o->multich = strstr(o->endpoint, "multich") != 0;
-    o->rate = o->multich ? MULTI_RATE : STEREO_RATE;
+    o->rate = o->multich ? MULTI_RATE : stereo_rate;
     o->frame_bytes = (o->multich ? MULTI_CHANNELS : 2) * 2;
     o->buffers = buffers;
     c.magic = 0x02000000;
@@ -1086,11 +1089,17 @@ static int out_open_with(struct out* o, unsigned buffers)
     return 0;
 }
 
+/* The prompt output runs at the mix's rate (2026-12-27, issue 348: with f3, so the mix at 44.1 kHz, and prompts over b8
+ * the voice stuttered in a car, with f6 and the mix at 48 kHz it did not): the voice is not converted a second time on
+ * its way out, and the stutter was gone in that car. OrpheeGT's idea, who played music at 44.1 kHz on that input in an
+ * F15. 48 kHz as before if the input refuses it. */
 static int out_open(struct out* o)
 {
     if (strstr(o->endpoint, "multich"))   /* f3, see above */
-        return out_open_with(o, 11) && out_open_with(o, 3) ? -1 : 0;
-    return out_open_with(o, 3);
+        return out_open_with(o, 11, MULTI_RATE) && out_open_with(o, 3, MULTI_RATE) ? -1 : 0;
+    if (o == &g_prompt && RATE != STEREO_RATE && out_open_with(o, 3, (unsigned)RATE) == 0)
+        return 0;
+    return out_open_with(o, 3, STEREO_RATE);
 }
 
 static void out_close(struct out* o)
@@ -1424,6 +1433,7 @@ static int pump(struct out* o, void (*fill)(short*, unsigned))
 {
     void* b = 0;
     size_t size = 0;
+    long long asked;
     int r;
     if (o->primed >= (o->buffers > 3 ? o->buffers - 1 : 2)) {
         const long long due = o->last_write + o->package_ms - 2, now = ms_now();
@@ -1441,18 +1451,19 @@ static int pump(struct out* o, void (*fill)(short*, unsigned))
         sleep_ms(2);
         return 0;
     }
+    asked = ms_now();   /* the next package is due one package time after this one was asked for, not after it was filled */
     fill((short*)b, (unsigned)(size / o->frame_bytes));
     if (!g_calls)   /* the web page's copy, only while somebody listens there; never a call */
         nbt_sound_put(o == &g_prompt ? NBT_SOUND_PROMPT : NBT_SOUND_MAIN, (const int16_t*)b, (unsigned)(size / o->frame_bytes),
                       o->frame_bytes / 2, o->rate);
-    r = g_a2i.write(o->h, b, size, 0);
+    r = g_a2i.write(o->h, b, size, o->multich && !o->primed ? MULTI_STEREO : 0);
     if (r) {
         say("audio: %s output: write failed (%d)", o->name, r);
         sleep_ms(20);
         return 0;
     }
     ++o->primed;
-    o->last_write = ms_now();
+    o->last_write = asked;
     return 1;
 }
 
@@ -1463,8 +1474,8 @@ static void raise_priority(void)
 
 /* An output at another rate than the mix: the stereo mix through the polyphase converter (hq_resample.h; linear
  * interpolation if its table could not be made), taken 64 frames ahead; at the mix's own rate (pos stays 0) every
- * frame as it is. The main output on input_multich_0 (f3) takes 8 channels (L, R, 6 zeros) at 44.1 kHz; the prompt
- * output is stereo at 48 kHz. */
+ * frame as it is. The main output on input_multich_0 (f3) takes 8 channels (L, R, L, R, 4 zeros) at 44.1 kHz; the
+ * prompt output is stereo at the mix's rate, or at 48 kHz if it refuses that (out_open). */
 struct rate_step {
     double pos;
     int pl, pr, cl, cr, started;
@@ -1496,23 +1507,26 @@ static void rs_pull_next(void* src, int* l, int* r)
     rs_next(s->rs, s->mix, l, r);
 }
 
+static void put_frame(short* f, unsigned channels, int l, int r)
+{
+    unsigned ch;
+    for (ch = 0; ch < channels; ++ch)
+        f[ch] = (short)(ch > 3 ? 0 : ch & 1 ? r : l);
+}
+
 static void rs_fill(struct rate_step* rs, void (*mix)(short*, unsigned), unsigned out_rate, unsigned channels, short* o,
                     unsigned frames)
 {
     const double step = (double)RATE / out_rate;
-    unsigned k, ch;
+    unsigned k;
     if (out_rate != (unsigned)RATE && !hqrs_init(&rs->hq, (unsigned)RATE, out_rate)) {
         struct rs_source src;
         src.rs = rs;
         src.mix = mix;
         for (k = 0; k < frames; ++k) {
-            short* f = o + channels * k;
             int l, r;
             hqrs_pull(&rs->hq, rs_pull_next, &src, &l, &r);
-            f[0] = (short)l;
-            f[1] = (short)r;
-            for (ch = 2; ch < channels; ++ch)
-                f[ch] = 0;
+            put_frame(o + channels * k, channels, l, r);
         }
         return;
     }
@@ -1523,17 +1537,14 @@ static void rs_fill(struct rate_step* rs, void (*mix)(short*, unsigned), unsigne
         rs->started = 1;
     }
     for (k = 0; k < frames; ++k) {
-        short* f = o + channels * k;
         while (rs->pos >= 1.0) {
             rs->pl = rs->cl;
             rs->pr = rs->cr;
             rs_next(rs, mix, &rs->cl, &rs->cr);
             rs->pos -= 1.0;
         }
-        f[0] = (short)(rs->pl + (int)((rs->cl - rs->pl) * rs->pos));
-        f[1] = (short)(rs->pr + (int)((rs->cr - rs->pr) * rs->pos));
-        for (ch = 2; ch < channels; ++ch)
-            f[ch] = 0;
+        put_frame(o + channels * k, channels, rs->pl + (int)((rs->cl - rs->pl) * rs->pos),
+                  rs->pr + (int)((rs->cr - rs->pr) * rs->pos));
         rs->pos += step;
     }
 }
@@ -1543,9 +1554,9 @@ static void fill_multi(short* o, unsigned frames)
     rs_fill(&g_rs, mix_main, MULTI_RATE, MULTI_CHANNELS, o, frames);
 }
 
-static void fill_prompt(short* o, unsigned frames)   /* only with the mix at another rate than STEREO_RATE */
+static void fill_prompt(short* o, unsigned frames)   /* at the mix's own rate every frame as it is */
 {
-    rs_fill(&g_prompt_rs, mix_prompt, STEREO_RATE, 2, o, frames);
+    rs_fill(&g_prompt_rs, mix_prompt, g_prompt.rate, 2, o, frames);
 }
 
 static int car_source(void);
@@ -1699,7 +1710,7 @@ static void* prompt_thread(void* arg)
             }
         }
         if (g_prompt.h)
-            pump(&g_prompt, RATE == STEREO_RATE ? mix_prompt : fill_prompt);
+            pump(&g_prompt, g_prompt.rate == (unsigned)RATE ? mix_prompt : fill_prompt);
         else
             sleep_ms(20);
     }
