@@ -1164,9 +1164,16 @@ static char g_dpi_env[16];   /* NBT_VID_DPI as native_service was started with i
 
 static void pad_cursor(void)
 {
-    /* "Touchpad moves a cursor in Android Auto" (nbt_knob): the touch pad declared to the phone gives places, not
-     * swipes (patches/nbt-aad-zz-touch-cursor.patch); read before each session, as the dpi */
-    if (access("/var/opt/hmi/data/rw/NbtAndroidAutoRT/touch-cursor", F_OK) == 0)
+    /* a test of nbt_knob's cursor, "focus=1" in the package file touch-cursor: the touch pad declared to the phone gives
+     * places, not swipes (patches/nbt-aad-zz-touch-cursor.patch); read before each session, as the dpi */
+    char set[64] = "";
+    FILE* f = fopen("/var/opt/hmi/data/rw/NbtAndroidAutoRT/touch-cursor", "r");
+    if (f) {
+        if (!fgets(set, sizeof(set), f))
+            set[0] = 0;
+        fclose(f);
+    }
+    if (strstr(set, "focus=1"))
         setenv("NBT_PAD_ABSOLUTE", "1", 1);
     else
         unsetenv("NBT_PAD_ABSOLUTE");

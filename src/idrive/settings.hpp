@@ -98,6 +98,7 @@ static inline void pkgPath(const char* name,char* out,size_t size) { snprintf(ou
 // "both" (the sign in the cluster and the HUD; any content counts as on, as its readers take it)
 static inline bool flagSet(Flag f) {
     char path[128];pkgPath(kFlagFile[f],path,sizeof(path));
+    if(f==kFlagTouchpad&&flagSet(kFlagTouchCursor))return false;   // one or the other: the cursor wins (nbt_knob)
     if(f!=kFlagLarge)return access(path,F_OK)==0;
     char b[16]={0};const int fd=open(path,O_RDONLY);
     if(fd<0)return false;
@@ -107,6 +108,9 @@ static inline bool flagSet(Flag f) {
 static inline void flagWrite(Flag f,bool on) {
     char path[128];pkgPath(kFlagFile[f],path,sizeof(path));
     if(!on){unlink(path);return;}
+    if(f==kFlagTouchpad||f==kFlagTouchCursor){   // the controller's pad: gestures or the cursor, ticking one unticks the other
+        char o[128];pkgPath(kFlagFile[f==kFlagTouchpad?kFlagTouchCursor:kFlagTouchpad],o,sizeof(o));unlink(o);
+    }
     const int fd=open(path,O_WRONLY|O_CREAT|O_TRUNC,0644);
     if(fd<0)return;
     if(f==kFlagLarge&&write(fd,"full\n",5)!=5){}

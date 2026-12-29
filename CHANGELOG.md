@@ -11,9 +11,9 @@ seen in a car, "host" that it was only tested on a PC or in the emulator.
 
 ### Controller
 
-- **Android Auto: the touchpad on the controller can move a cursor** (test, off by default, Settings > Interaction): push taps
-  at the cursor, turning zooms there, the pad's right edge scrolls. Not tried in a car yet
-  ([docs/CAR_INPUTS.md](docs/CAR_INPUTS.md), touch-cursor): host.
+- **The touchpad on the controller can move a cursor in Android Auto and CarPlay** (test, off by default, Settings > Interaction): a tap
+  on the pad or a push taps at the cursor, two fingers zoom there or scroll, a tap and at once a slide drags. Either this or the swipes, not
+  both ([docs/CAR_INPUTS.md](docs/CAR_INPUTS.md), touch-cursor): Android Auto car (F36), CarPlay host.
 
 ### Cluster and head-up display
 

@@ -1565,7 +1565,7 @@ static void sub_put(int x, int y, int w, int h, const uint8_t* src)
     g_sub.upload = 1;
 }
 
-/* ---- the touchpad cursor ("Touchpad moves a cursor in Android Auto") ----
+/* ---- the touchpad cursor ("Touchpad moves a cursor", over Android Auto and CarPlay) ----
  * nbt_knob moves it (knob/pad_cursor.hpp) and gives its place in shared memory (cursor_shm.h). A light translucent disc
  * with a dark rim, smaller and denser while the knob is pushed, over everything else in the subpicture: laid into the
  * frame only for the upload (sub_commit) and taken out again, so the other overlays never see it. The pad gives places
@@ -1643,7 +1643,7 @@ static void cursor_policy(long long now)
         g_cur.open_at = now + 1000;
         g_cur.word = nbt_cursor_open(0);
     }
-    const uint32_t w = g_cur.word && g_win.shown == 1 && !g_carplay ? *g_cur.word : 0;
+    const uint32_t w = g_cur.word && g_win.shown == 1 ? *g_cur.word : 0;
     const int look = nbt_cursor_look(w), x = nbt_cursor_x(w), y = nbt_cursor_y(w);
     if (!look) {
         if (g_sub.cur_in)
