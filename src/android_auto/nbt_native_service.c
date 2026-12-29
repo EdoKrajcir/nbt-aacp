@@ -1162,6 +1162,16 @@ static int audio_source_f6(void)
 #define RECONNECT_FILE "/fs/ram3/nbt-aa-reconnect"
 static char g_dpi_env[16];   /* NBT_VID_DPI as native_service was started with it (read once: we set it after) */
 
+static void pad_cursor(void)
+{
+    /* "Touchpad moves a cursor in Android Auto" (nbt_knob): the touch pad declared to the phone gives places, not
+     * swipes (patches/nbt-aad-zz-touch-cursor.patch); read before each session, as the dpi */
+    if (access("/var/opt/hmi/data/rw/NbtAndroidAutoRT/touch-cursor", F_OK) == 0)
+        setenv("NBT_PAD_ABSOLUTE", "1", 1);
+    else
+        unsetenv("NBT_PAD_ABSOLUTE");
+}
+
 static void interface_dpi(void)
 {
     static char last[16];
@@ -1853,6 +1863,7 @@ int main(int argc, char** argv)
             drive_side();
             if (wifi_aa) {
                 interface_dpi();
+                pad_cursor();
                 if (dmode && g_dmode_sharp)
                     setenv("NBT_VID_INSETS", access("/var/opt/hmi/data/rw/NbtAndroidAutoRT/mini-screen", F_OK) == 0
                                                  ? "0,240,40,40" : "0,240,0,0", 1);
@@ -2212,6 +2223,7 @@ int main(int argc, char** argv)
                 unlink("/fs/ram3/nbt-aa-nowplaying"); /* its title, likewise (patches/nbt-aad-aa_session-media-title) */
                 unlink(RECONNECT_FILE);   /* first: a change after this goes with a new request */
                 interface_dpi();
+                pad_cursor();
                 drive_side();
                 if (dmode && g_dmode_sharp)   /* "Enable MINI screen": 40 px side insets (1200x480), per session */
                     setenv("NBT_VID_INSETS", access("/var/opt/hmi/data/rw/NbtAndroidAutoRT/mini-screen", F_OK) == 0

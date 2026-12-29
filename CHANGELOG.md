@@ -9,6 +9,12 @@ Settings > About shows it for each slot.
 Mostly fixes for things you reported, less CPU, and 6WA clusters that set themselves up. "Car" below means the thing itself was
 seen in a car, "host" that it was only tested on a PC or in the emulator.
 
+### Controller
+
+- **Android Auto: the touchpad on the controller can move a cursor** (test, off by default, Settings > Interaction): push taps
+  at the cursor, turning zooms there, the pad's right edge scrolls. Not tried in a car yet
+  ([docs/CAR_INPUTS.md](docs/CAR_INPUTS.md), touch-cursor): host.
+
 ### Cluster and head-up display
 
 - **6WA clusters need no option files any more.** The plug-in finds out by itself which one it is (6WA-extended or

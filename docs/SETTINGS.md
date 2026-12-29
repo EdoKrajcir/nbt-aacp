@@ -44,6 +44,7 @@ Options marked **\*** take effect after a restart (**System** > **Reboot**). You
 | Hold BACK button to open CarPlay / Android Auto | Off: <kbd>BACK</kbd> works only as in normal iDrive. | On |
 | Hold steering wheel voice button for Siri / Gemini | Off: it stays BMW voice control. | On |
 | Use controller touchpad in CarPlay / Android Auto | Swipe up or down to turn, left or right to tilt, double tap to push. | Off |
+| Touchpad moves a cursor in Android Auto (test) | The controller's pad works as a laptop's touchpad: a round cursor, gone after 5 s without moving. Push = tap at the cursor, turn = zoom at the cursor, a finger along the pad's right edge = scroll. Tilt or <kbd>BACK</kbd> takes the cursor away. Not in split screen or MINI layout; CarPlay keeps the option above. From the next connection of the phone. | Off |
 | Forward controller buttons when a session is running | <kbd>MEDIA</kbd>, <kbd>TEL</kbd>, <kbd>NAV</kbd> and a long press of the controller open the phone's music, phone, navigation app or home screen. <kbd>TEL</kbd> only when no phone is connected to iDrive over Bluetooth. | None |
 | BMW app should | What the car icon in CarPlay / Android Auto does: Send BACK, Send MENU, Shortcut 8 or Do nothing. | Send BACK |
 
