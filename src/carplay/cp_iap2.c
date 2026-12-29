@@ -65,7 +65,7 @@ struct link {
     long long carplay_first_at, carplay_last_at;
     long long start_held_at, start_heard_at, start_asked_at;   /* iap2_bt_start_now() */
     int start_timed_out;
-    int peer;                  /* our own Wi-Fi (wifi_gated): its 4e0e came (bt_phone) */
+    int peer;                  /* our own Wi-Fi (wifi_gated): its 4e0e came (bt_phone); 2: from a ticked phone */
     int refused;               /* ... and names a phone that is not ticked for wireless */
     unsigned char bt[6];       /* ... that phone's Bluetooth address */
     long long refused_at;      /* ... the tick looked at again then */
@@ -75,6 +75,7 @@ struct link {
     long long rg_at;      /* StartRouteGuidanceUpdate again then, when no 5201 / 5202 came (0: done; route_guidance_ask) */
     int rg_seen, rg_tries;   /* route guidance messages from the iPhone on this link, the requests sent again */
     int lists_seen;       /* a ListUpdate came */
+    int np_seen;          /* a playback state came */
     int loc_offer;        /* the car's position in the identification (LOC_*; 0: not offered, also with the setting off) */
     int loc_held;         /* the car's position is held back: the iPhone is behind (location_send) */
     int loc_less;         /* identifications rejected with it: 1 = without the speed and yaw, 2 = not at all */
@@ -625,8 +626,10 @@ static int bt_phone(struct link* l, const unsigned char* p, unsigned n)
         : l->mode == IAP2_BLUETOOTH ? "not ticked for wireless (Settings > Connections > Wireless): no Wi-Fi and no CarPlay for it"
         : l->mode == IAP2_TUNNEL    ? "not ticked for wireless (Settings > Connections > Wireless): its session ends"
                                     : "not ticked for wireless: our Wi-Fi is not offered to it");
-    if (!l->refused)
+    if (!l->refused) {
+        l->peer = 2;
         return 0;
+    }
     l->refused_at = ms_now();
     if (l->mode == IAP2_BLUETOOTH)
         flag_set(BT_WAIT_FLAG, 0);
@@ -709,6 +712,10 @@ static void now_playing(struct link* l, const unsigned char* p, unsigned n)
     if (!g || !(st = prm_find(g, len, 0, &l2)) || l2 < 1)
         return;
     say("%s: playback state %u", l->name, st[0]);
+    /* each link's first is 0, some ms before the real one, also while music plays (every log): taken as a pause it cut
+     * 0.3-0.7 s out of the music just after the start */
+    if (!l->np_seen++ && !st[0])
+        return;
     audio_set_playing(st[0] == 1);
     flag_set("/fs/ram3/nbt-aa-media", st[0] == 1 ? "2\n" : "3\n");
 }
@@ -1676,6 +1683,15 @@ int iap2_run(const struct iap2_io* io, const struct iap2_carplay* cp, int mode)
                     flag_clear(BT_WAIT_FLAG);
                 if (l->start_held_at)
                     l->start_held_at = now, l->start_heard_at = 0;
+            }
+        }
+        /* unticked in the menu while its CarPlay runs: the session ends, as Android Auto's (nbt_native_service.c), and
+         * the ticked phones are asked again. aa_bt.c takes away its Bluetooth link only (allexxm2003, issue 249) */
+        if (mode == IAP2_TUNNEL && l->peer == 2 && now - l->refused_at >= 1000) {
+            l->refused_at = now;
+            if (!bt_ticked(l->bt)) {
+                say("%s: the iPhone was unticked for wireless: its session ends", l->name);
+                g_stop = 1;
             }
         }
         if (l->wifi_asked_at && !l->refused && (l->peer || now - l->wifi_asked_at >= 2000)) {

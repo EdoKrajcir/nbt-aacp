@@ -1563,7 +1563,8 @@ void btWaitIfNeeded() {
     g_btWaitTel = tel;
     // only for a phone that may have wireless (owner 2026-12-21): the last CarPlay phone unticked in Settings >
     // Connections > Wireless is not asked for (cp_iap2.c would refuse it); said once per wait
-    if (access(kBtWait, F_OK) == 0) {
+    const bool waits = flagHas(kBtWait);
+    if (waits) {
         static bool said = false;
         uint8_t a[6];
         unsigned sel = 0;
@@ -1576,7 +1577,7 @@ void btWaitIfNeeded() {
         }
         said = false;
     }
-    if (access(kBtWait, F_OK) != 0) {
+    if (!waits) {
         if (g_btWaitNext && access("/dev/IAP1", F_OK) == 0 && !g_btEnsureAt && !g_btCdWant) {   // the iPhone's iAP is up
             printf("[BT] the iPhone's iAP channel opened (its audio is up): its telephone looked at in 30 s\n");
             g_btEnsureAt = nowMs() + 30000;
@@ -2171,8 +2172,12 @@ std::string telWant() {
     static long long movedMs = 0;
     static long long emptyMs = 0;       // since when the file reads as nothing after a want
     static bool emptySaid = false;
+    static long long lookedMs = -100;
     char b[48] = "", what[16] = "";
     unsigned long n = 0;
+    const long long now = nowMs();
+    if (last.empty() && now - lookedMs < 100) return last;   // nothing wanted: not 50 opens a second of the RAM disk
+    lookedMs = now;
     if (FILE* f = fopen(kTelWant, "r")) {
         if (!fgets(b, sizeof(b), f)) b[0] = 0;
         fclose(f);
@@ -2180,7 +2185,6 @@ std::string telWant() {
     if (sscanf(b, "%15s %lu", what, &n) != 2) what[0] = 0;
     const bool none = !strcmp(what, "none");
     if (none) what[0] = 0;
-    const long long now = nowMs();
     // "nothing" only once it lasts 500 ms (car 2026-12-12): an nbt_carplay that rewrites the file in place could be
     // read between its truncate and its write, and that empty read took the call connection down mid-call (the far
     // end unheard; once the connection did not come back). nbt_carplay now renames a whole file over it; this guards
@@ -2784,6 +2788,19 @@ void callIfNeeded() {
 // not a main source, -1 none
 void voiceSourceState(int auxState, int other, const nbt::most::View& m) {
     pthread_mutex_lock(&g_voiceMx);
+    // A traffic announcement: 038 (FM), 03b-03d (DAB), all of category 02 in BMW's table. It mutes ours without a button (state
+    // 03, 038 beside it 0.2 s later: OrpheeGT's car, #348), so the phone is paused here; its end is the voice dialog's, below
+    bool news = false;
+    for (size_t i = 2; i + 2 < (size_t)m.len; i += 3) {
+        const unsigned id = (unsigned)m.data[i] << 8 | m.data[i + 1];
+        news |= id == 0x038 || (id >= 0x03b && id <= 0x03d);
+    }
+    if (news && auxState > 0 && g_auxPause && !g_voicePaused && sessionRunning() && mediaState() == 2) {
+        printf("[Voice] traffic announcement: pause the phone until it is over\n");
+        wheelKeyLine(85, 1, "NEWS_PAUSE");
+        wheelKeyLine(85, 0, "NEWS_PAUSE");
+        g_voicePaused = g_voiceMuted = true;
+    }
     if (auxState == g_auxState) { pthread_mutex_unlock(&g_voiceMx); return; }
     printf("[Voice] Android Auto source %02X: %s", g_auxSource,
            auxState == 0 ? "playing" : auxState > 0 ? "muted (interrupting connection)" : "not in the table");
@@ -2794,7 +2811,7 @@ void voiceSourceState(int auxState, int other, const nbt::most::View& m) {
     g_auxState = auxState;
     if (g_voicePaused) {
         if (auxState > 0) g_voiceMuted = true;
-        else if (auxState == 0 && g_voiceMuted) voiceResume("voice dialog over");
+        else if (auxState == 0 && g_voiceMuted) voiceResume("voice dialog or announcement over");
         else if (auxState < 0) { g_voicePaused = false; printf("[Voice] Android Auto source left: no resume\n"); }
     }
     pthread_mutex_unlock(&g_voiceMx);
@@ -2821,7 +2838,8 @@ int g_prevMain = -1;            // the last real main source (for "AUX chosen", 
 
 void onSource(const nbt::most::View& m, void*) {
     if (m.fkt != 0xC03 || m.len < 2) return;
-    // {00 00} then per connection {id hi, id lo, state}: state 00 playing, 04 muted by an interrupting connection
+    // {00 00} then per connection {id hi, id lo, state}: state 00 playing, 01 muted, 03 paused by the car (a
+    // traffic announcement), 04 muted by an interrupting connection
     int s = -2, aux = -1, other = -1, call = -1;
     bool interrupting = false, micBusy = false, ring093 = false, call090 = false;
     unsigned foreign = 0;   // the CarPlay-only call mode's guard: a telephone connection not ours
@@ -3491,8 +3509,8 @@ bool g_backLong = false;         // ... and held long enough: it is iDrive's
 long long g_backDownMs = 0;
 // "Hold BACK to show" (user 2026-11-28; unticked: hold-back-off in the package, looked at on every press): BACK held
 // NBT_BACK_LONG_MS while the picture is not on screen brings Android Auto / CarPlay to the front (show request). iDrive
-// acts on BACK only on the release, so the long press is seen first; by then the full screen hold page has the
-// controller.
+// acts on BACK only on the release, so the long press is seen first. nbt-aa-back-held is there until that release: the
+// plugin keeps its page in full screen as long, or iDrive would go back out of it.
 bool g_backOutHeld = false;      // under g_backMx: BACK down with the picture not on screen
 long long g_backOutDownMs = 0;
 
@@ -3517,6 +3535,7 @@ void tuiKeysIfNeeded(nbt::most::Client& most) {
         printf("[Knob] BACK held %u ms: for iDrive, leave Android Auto\n", g_backLongMs);
     } else if (g_backOutHeld && nowMs() - g_backOutDownMs >= (long long)g_backLongMs) {
         g_backOutHeld = false;
+        if (FILE* h = fopen("/fs/ram3/nbt-aa-back-held", "w")) fclose(h);
         pthread_mutex_unlock(&g_backMx);
         if (FILE* s = fopen("/fs/ram3/nbt-aa-show", "w")) {   // "back": also without a session (user 2026-12-06)
             fputs("back", s);
@@ -3648,7 +3667,7 @@ void onKnob(const nbt::car::CcsEvent& ev, void*) {
                              access("/var/opt/hmi/data/rw/NbtAndroidAutoRT/hold-back-off", F_OK) != 0;
         pthread_mutex_lock(&g_backMx);
         if (mayShow) { g_backOutHeld = true; g_backOutDownMs = nowMs(); }
-        else if (!ev.down) g_backOutHeld = false;
+        else if (!ev.down) { g_backOutHeld = false; unlink("/fs/ram3/nbt-aa-back-held"); }
         if (ev.down && !ev.cancel && !hidden) {
             g_backHeld = true; g_backLong = false; g_backDownMs = nowMs();
             pthread_mutex_unlock(&g_backMx);
@@ -3659,8 +3678,8 @@ void onKnob(const nbt::car::CcsEvent& ev, void*) {
             g_backHeld = false;
             pthread_mutex_unlock(&g_backMx);
             if (wasLong || ev.cancel) return;
-            // no session (user 2026-12-04: the main page is in full screen without one too, which keeps BACK from
-            // iDrive): a short BACK is iDrive's, sent again as a long one is (no phone to take it)
+            // no session: a short BACK is iDrive's (no phone to take it). On the main page as a normal page iDrive had it
+            // itself; where that is in full screen (the plugin's fullScreen()) it is sent again, as a long one is
             if (!sessionRunning()) {
                 pthread_mutex_lock(&g_backMx);
                 leaveForIdrive(0x02, "BACK");
@@ -3725,7 +3744,7 @@ void onKnob(const nbt::car::CcsEvent& ev, void*) {
     // (its retry after an ignored focus event), which must not pull Android Auto back over the iDrive screen chosen now
     if (!ev.keycode && ev.kind == 1 && ev.down && !ev.cancel) {
         int fd = open("/fs/ram3/nbt-aa-leave", O_WRONLY | O_CREAT | O_TRUNC, 0644);
-        if (fd >= 0) close(fd);
+        if (fd >= 0) { if (write(fd, ev.what, strlen(ev.what)) < 0) {} close(fd); }   // MENU leaves a camera display (pdc_state.hpp)
     }
     if (!ev.keycode) return;
     if (ev.keycode == nbt::AAK_DPAD_CENTER && ev.kind == 1) {   // kPushLongHome: short = select, long = home
@@ -4288,6 +4307,9 @@ void onLong(nbt::most::Client& most) {
     if (g_cur.kind == kRing || g_cur.kind == kDial) return;
     if (g_cur.kind == kMenu) { close(most, "long push"); return; }
     if (!sessionRunning()) return;
+    // another source, the radio: iDrive gets the roller too, so every turn in the menu changed its station (harryberlin,
+    // discussion 319)
+    if (!wheelAllowed("WHEEL_LONG")) return;
     menuList(1);
     show(most, "long push");
 }
@@ -4381,14 +4403,25 @@ void step(nbt::most::Client& most) {
         if (phoneMode) callPoll(most);
         else if (g_call.st || !g_call.number.empty()) { g_call = Call(); g_call.st = g_call.dir = 0; }
     }
+    // a call on the car's own telephone: the roller and the cluster are iDrive's (kaiserdj's F56, PR 415: our track list went
+    // over the call, and its end cleared it)
+    const bool carCall = (n || g_cur.kind != kNone) && !callNow() && access("/fs/ram3/nbt-aa-call", F_OK) == 0;
     for (int i = 0; i < n; ++i) {
-        if (q[i].ev == kTurn) onTurn(most, q[i].arg);
+        if (carCall && q[i].ev != kPhone) printf("[Cluster] roller left to iDrive (a call)\n");
+        else if (q[i].ev == kTurn) onTurn(most, q[i].arg);
         else if (q[i].ev == kPush) onPush(most);
         else if (q[i].ev == kLong) onLong(most);
         else if (q[i].ev == kPhone && phoneMode) onPhone(most);
     }
     if (g_cur.kind == kNone) return;
+    if (carCall) {   // not closed: that would clear iDrive's
+        printf("[Cluster] %s left to iDrive (a call)\n", kKindName[g_cur.kind]);
+        g_cur.kind = kNone;
+        listFile(false);
+        return;
+    }
     if (!sessionRunning()) { close(most, "no session"); return; }
+    if (g_cur.kind == kMenu && !wheelAllowed("the overlay menu")) { close(most, "another source"); return; }
     if ((g_cur.kind == kRing && g_call.st != 2) || (g_cur.kind == kDial && !(g_call.st == 1 || g_call.st == 3))) {
         close(most, "call state");
         return;

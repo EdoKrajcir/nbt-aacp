@@ -27,6 +27,7 @@ struct Car {
     long long focusAt;     // its last focus change (Entry::lastFocusMs), -1: never opened
     bool savedHold;        // a camera display opened over our page (g_oeMacroSavedHold)
     bool on;               // the plugin's g_pdcActive
+    bool sideOnly;         // g_sideOnly
     long long onMs;
     int gear;
     bool hidden;           // picture hidden / keys not forwarded
@@ -38,7 +39,7 @@ struct Car {
     bool flash;            // the picture went from our page with the lines still on it
     explicit Car(bool fixed)
         : early(fixed), cameras(fixed), focusEnds(fixed), pollEnds(fixed), focusCounts(fixed), active(9),
-          focused(false), focusAt(-1), savedHold(false), on(false), onMs(0), gear(-1), hidden(false), hiddenAt(-1),
+          focused(false), focusAt(-1), savedHold(false), on(false), sideOnly(false), onMs(0), gear(-1), hidden(false), hiddenAt(-1),
           linesRule(fixed ? 2 : 0), session(true), linesOff(false), flash(false) {}
     void hide(long long t)
     {
@@ -47,7 +48,15 @@ struct Car {
         hiddenAt = t;
         if (session && focused && !linesOff) flash = true;
     }
-    void pdcOn(long long t) { if (!on) onMs = t; on = true; hide(t); }
+    void pdcOn(long long t) { if (!on) onMs = t; on = true; sideOnly = false; hide(t); }
+    // a show request: Entry::hold() is refused while a camera counts as on
+    void button(long long t, const char* why) { if (buttonEndsCamera(on, sideOnly, why)) on = false; if (!on) focus(t); }
+    // MENU: iDrive's menu comes, nbt_knob writes the key, TargetPoll reads it (menuLeftCamera)
+    void menu(long long t, bool fixed)
+    {
+        if (fixed && menuLeftCamera(on, focused, "MENU", (long)(t / 1000), (long)(onMs / 1000)))
+            on = savedHold = false;
+    }
     void lines(long long t)   // Entry::holdLines
     {
         if (linesRule == 1 && focusAt >= 0)
@@ -70,7 +79,11 @@ struct Car {
             if ((focusCounts ? parkOpenCounts(inMacro, focused) : !inMacro) &&
                 !preserveParkReturn(on, savedHold))
                 savedHold = focused;
-            if (early && cameraDisplayOpening(app, open, kApps, cameras && savedHold)) pdcOn(t);
+            if (early && cameraDisplayOpening(app, open, kApps, cameras && savedHold)) {
+                const bool side = app != kApps[0] && (!on || sideOnly);
+                pdcOn(t);
+                sideOnly = side;
+            }
             if (focused) blur(t);
             lines(t);
         } else if (savedHold) {
@@ -99,6 +112,9 @@ struct Car {
 
 int main()
 {
+    check(parkReturnWithoutFocus(true, false, 500) && !parkReturnWithoutFocus(true, false, 250) &&
+          !parkReturnWithoutFocus(true, true, 500) && !parkReturnWithoutFocus(false, false, 5000),
+          "our page back without the focus: asked for after 0.5 s, not when it has it or is not there");
     check(carNumber("{\"gear\":2}") == 2 && carNumber("{\"PDCStatus\":1}") == 1 && carNumber("{\"gear\":15}") == 15,
           "carNumber reads the CDS values");
     check(carNumber("") == -1 && carNumber("{\"error\":}") == -1 && carNumber(0) == -1, "carNumber: no number = -1");
@@ -406,6 +422,55 @@ int main()
         c.poll(5000 + kPdcFocusMinMs);
         check(early && still && !c.on && !c.hidden, "side view left within 2 s: the picture back at the poll 2 s after it opened");
     }
+    {   // harryberlin's F11 (discussion 293): night vision over our page, MENU, then the redirected NAV button. The rear camera
+        // stays whatever is pressed, and a session's own request ends nothing
+        Car c(true);
+        c.focus(1000);
+        c.display(355231, 12, true);
+        c.button(357000, "session");
+        const bool waits = c.on && !c.focused;
+        c.button(362240, "redirec");
+        check(waits && c.focused && !c.on && !c.hidden, "night vision left with MENU: the redirected NAV button brings our page");
+        c.display(400000, 10, true);
+        c.button(405000, "redirec");
+        c.display(407000, 11, true);
+        c.button(410000, "back");
+        check(c.on && c.hidden && !c.focused, "rear camera, side view over it: no button brings our page");
+    }
+    for (int fixed = 0; fixed <= 1; ++fixed) {   // the same car on build 174 (discussion 230), its log's times
+        Car c(true);
+        c.focus(290000);
+        c.display(299435, 11, true);
+        c.active = 11;
+        c.display(302316, 10, true);
+        c.pdc(302396, 1);
+        c.active = 14;
+        c.menu(305730, fixed != 0);
+        c.button(308827, "redirec");
+        check(c.focused == (fixed != 0), fixed ? "rear camera left with MENU: the first NAV press brings our page (308.827)"
+                                               : "the code before: that NAV press did nothing");
+        Car n(true);
+        n.focus(477323);
+        n.display(479984, 12, true);
+        n.menu(484255, fixed != 0);
+        n.display(487626, 12, true);
+        n.display(499770, 12, false);
+        check(n.focused == !fixed, fixed ? "night vision, MENU, night vision again: its close leaves iDrive's page (499.770)"
+                                         : "the code before: our page came although iDrive's was under it");
+        Car r(true);
+        r.focus(369000);
+        r.display(370215, 10, true);
+        r.button(374440, "redirec");
+        check(!r.focused && r.on, "rear camera on screen, no MENU: NAV still does not go over it (374.440)");
+    }
+    check(rearUnderNext(false, true, false, true, false, false) && !rearUnderNext(false, true, true, true, false, false) &&
+          !rearUnderNext(false, true, false, true, true, false) && !rearUnderNext(true, true, false, true, false, false) &&
+          !rearUnderNext(false, false, false, true, false, true) && !rearUnderNext(false, true, false, false, false, false),
+          "the side view over the rear camera over our page (449.128): iDrive is told of the rear camera first, else never");
+    check(!menuLeftCamera(true, false, "MENU", 100, 100) && !menuLeftCamera(true, false, "MENU", 99, 100) &&
+          !menuLeftCamera(true, false, "OPTIONS", 105, 100) && !menuLeftCamera(true, false, "", 105, 100) &&
+          !menuLeftCamera(true, true, "MENU", 105, 100) && !menuLeftCamera(false, false, "MENU", 105, 100),
+          "a MENU from before the camera opened, another key, our page in front or no camera: nothing ends");
     {   // the side view over one of iDrive's own pages: our picture is not up, nothing to do
         Car c(true);
         c.focus(1000);
