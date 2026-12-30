@@ -187,6 +187,11 @@ slower. Setting it up, and what to do when it doesn't connect: **[docs/WIRELESS.
 > restarts, or loss of camera, parking assistance and other functions. Read the
 > [disclaimer](#disclaimer-and-limitation-of-liability) and the [known limitations](#known-limitations) first.
 
+> [!NOTE]
+> **Your antivirus may call the Windows installer a trojan and delete it.** We take it for a false alarm: older releases that used to
+> be fine are hit now too. Leave your antivirus on and use the [Python version](installer/README.md#without-the-app-windows-macos-linux),
+> the same installer as plain text. [What we know, and how to check your download](docs/TROUBLESHOOTING.md#your-antivirus-says-the-installer-is-a-trojan).
+
 **Pick your way.** Both end up the same. The newest builds are marked **Pre-release** on the
 [Releases](../../releases) page: more fixes, tried in fewer cars.
 
@@ -214,35 +219,30 @@ slower. Setting it up, and what to do when it doesn't connect: **[docs/WIRELESS.
 
 ### With a USB stick
 
-1. **Download the installer** from [Releases](../../releases/latest) (the `.exe`) and start it.
-2. Set **Method** to **USB stick**, choose the stick, and leave **Slot** on *the one not running (default)*.
-   **Format the drive as FAT32 first** erases everything on the stick. Tick **Install with SRM** only if REMOTE_HMI isn't
-   coded: the stick works without it too.
-3. Click **Write USB update**. The stick now holds `UPD12345.BIN`.
+1. **Download the installer** from [Releases](../../releases/latest) (the `-windows.zip`, up to 2026.12.29.199 the `.exe`), unpack it
+   and start `NBT-AndroidAuto-Installer.exe` in it. [Your antivirus says it's a trojan?](docs/TROUBLESHOOTING.md#your-antivirus-says-the-installer-is-a-trojan)
+2. Plug in the stick: the installer finds it by itself. Tick **Install with SRM** only if REMOTE_HMI isn't coded.
+3. Click **Write USB update**. If the stick isn't FAT32 the installer asks first, and formatting erases everything on it. The stick
+   now holds `UPD12345.BIN`.
 4. In the car, plug it in and open <kbd>MENU</kbd> → **Settings** → **Software update**. iDrive then reports an error, such as
    "Operation currently not available": that's expected, the files are already on the head unit by then.
 5. **Take the stick out and restart the head unit.** Lock the car, keep the key away from it and wait until the Start/Stop button
-   and the light switch are dark, 10 to 30 minutes to be sure. Then turn the ignition on. With an ENET cable it's quicker, and
-   that needs no SSH: [all ways to restart it](docs/TROUBLESHOOTING.md#restarting-the-head-unit).
+   and the light switch are dark, 10 to 30 minutes to be sure. Then turn the ignition on. With an ENET cable it's quicker: click
+   **Reboot head unit** in the installer, that needs no SSH ([all ways to restart it](docs/TROUBLESHOOTING.md#restarting-the-head-unit)).
 6. Go on with [After installing](#after-installing).
 
 ### Over the network cable (SSH)
 
-1. **Download the installer** from [Releases](../../releases/latest) (the `.exe`).
+1. **Download the installer** from [Releases](../../releases/latest) (the `-windows.zip`, up to 2026.12.29.199 the `.exe`) and unpack it.
 2. **Connect the laptop** with the ENET cable and turn the ignition on. The car's battery should be well charged: if it's
    low, don't start.
-3. **Start the installer** and fill in the window:
+3. **Start the installer** and choose **Network cable (SSH)**. After a few seconds it shows whether the car is connected and whether
+   SSH is open. Enter the NBT's root **Password**.
 
-   | Field | What to enter |
-   |---|---|
-   | **NBT IP address** | `169.254.199.99` is already there. After a restart the NBT sometimes picks another `169.254.x.x` address |
-   | **Port** | `22`, or `31` if you unlocked SSH with HU Tool |
-   | **User** and **Password** | `root` and the NBT's root password |
-   | **Slot** | Leave it on *the one not running (default)* |
+   The address and the port are found by themselves. **Advanced** has them, the user and the slot, if you ever need them.
 
-4. **Click Install / Update** and wait a few minutes, until the last line says **Done. Now restart iDrive …** If it stops with an
-   error, click it again: it carries on where it stopped ([all messages](docs/TROUBLESHOOTING.md#installer-messages)).
-5. Click **Reboot head unit**.
+4. **Click Install / Update** and wait a few minutes, until it asks whether to restart the head unit now: **Yes**. If it stops with
+   an error, click it again: it carries on where it stopped ([all messages](docs/TROUBLESHOOTING.md#installer-messages)).
 
 ### After installing
 
@@ -330,7 +330,7 @@ cluster](docs/TROUBLESHOOTING.md#retrofitted-6wb-no-arrows). Until then the big 
    the phone.
 
 Installed with a USB stick, without SSH? Tick System → Developer Options → **Enable SSH and SFTP on port 8000** in the car, then
-use port `8000`, user `admin` and password `admin` in the installer (not tried in a car yet).
+choose **Network cable (SSH)** in the installer, user `admin` (under **Advanced**) and password `admin` (not tried in a car yet).
 
 <a name="documentation"></a>
 ## <img src="docs/images/icons/docs.svg" width="28" align="top" alt=""> Documentation
