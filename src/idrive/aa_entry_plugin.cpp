@@ -1063,6 +1063,7 @@ public:
     unsigned manageBtUses;                     // "Manage Bluetooth devices": its focus events used so far
     int shownGain;   // the Audio gain gauge's step as last set (-1: not yet)
     int shownDpi;    // the Android Auto DPI gauge's step as last set (-1: not yet)
+    int shownPad;    // the Touchpad sensitivity gauge's, likewise
     int shownGreyed[kGreyedCount];
     bmw::PluginApp* app;
     bool stopping, polling, running;
@@ -1094,7 +1095,7 @@ public:
         for(int i=0;i<kPageCount;++i){pageSlots[i].e=this;pageSlots[i].i=i;}
         shownOverlayRow=shownForwards=-1;
         shownUsb=shownForget=shownBt=0;manageBtUses=0;
-        shownGain=-1;shownDpi=-1;
+        shownGain=-1;shownDpi=-1;shownPad=-1;
         for(int i=0;i<kGreyedCount;++i)shownGreyed[i]=-1;
     }
     bool holdFocused() const { return focusMask!=0; }
@@ -1138,7 +1139,7 @@ public:
             for(int i=0;i<kBoxCount;++i)shownBox[i]=-1;
             for(int i=0;i<kGreyedCount;++i)shownGreyed[i]=-1;
             for(int c=0;c<kChoiceCount;++c)if(menuMask&kRowPage[c])shownChoice[c]=shownRow[c]=-1;   // a row's list and its options: on the row's page only (no table is freed)
-            shownGain=shownDpi=-1;
+            shownGain=shownDpi=shownPad=-1;
             if(menuMask&kOverlayPageBit)shownOverlayRow=-1;
             if(menuMask&kForwardPageBit)shownForwards=-1;
         }
@@ -1168,6 +1169,14 @@ public:
                 app->updateModel(kDpiModel,kDpiMin+v*kDpiStep);
                 bmw::TextID td(kDpiText+v);app->updateModel(kDpiTextModel,td);
                 shownDpi=v;
+            }
+        }
+        {   // "Touchpad sensitivity": likewise
+            const int v=choiceGet(kPad);
+            if(v!=shownPad){
+                app->updateModel(kPadModel,kPadMin+v*kPadStep);
+                bmw::TextID tp(kPadText+v);app->updateModel(kPadTextModel,tp);
+                shownPad=v;
             }
         }
         for(int i=0;i<kGreyedCount;++i){
@@ -1697,6 +1706,16 @@ public:
         e->shownDpi=-1;
         e->showModels(false);
         if(i!=before)e->reconnectForDpi(kDpiMin+i*kDpiStep);
+        return true;
+    }
+    // the Touchpad sensitivity gauge (see kPad), as those; without the cursor it is greyed out and stays as it was
+    static bool padAction(void* self,const bmw::Parcel& p) {
+        Entry* e=static_cast<Entry*>(self);
+        int percent;
+        if(!gaugeValue(p,"touchpad sensitivity gauge, %",&percent))return true;
+        if(!greyed(3404))choiceSet(kPad,gaugeStep(percent,kPadMin,kPadStep,kPad.n));
+        e->shownPad=-1;
+        e->showModels(false);
         return true;
     }
     // Android Auto's DPI changed (the gauge, Reset): during an Android Auto session native_service connects the phone
@@ -4752,6 +4771,8 @@ static bmw::IPluginApp* createImpl(bmw::IDispatcher& d,const char* name,const bm
     app->addHandler(kGainChangeAction,onGainChange);
     bmw::ActionDelegate onDpi={&entry,&Entry::dpiAction};
     app->addHandler(kDpiAction,onDpi);
+    bmw::ActionDelegate onPad={&entry,&Entry::padAction};
+    app->addHandler(kPadAction,onPad);
     bmw::ActionDelegate onAbout={&entry,&Entry::aboutFocus};
     app->addHandler(kAboutState,kFocus,onAbout);
     bmw::ActionDelegate onSlotNo={&entry,&Entry::slotNo};

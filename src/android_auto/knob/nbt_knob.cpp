@@ -295,6 +295,14 @@ bool cursorPage(bool shown) {
         }
     }
     int speed = 100;
+    const int sens = on ? open(CURSOR_PKG "touch-sensitivity", O_RDONLY) : -1;   // none: 50 %
+    if (sens >= 0) {
+        char b[8] = "";
+        const ssize_t n = read(sens, b, sizeof(b) - 1);
+        b[n > 0 ? n : 0] = 0;
+        close(sens);
+        if (*b >= '0' && *b <= '9') speed = nbt::PadCursor::speedOf(atoi(b));
+    }
     if (const char* p = strstr(set, "speed=")) speed = atoi(p + 6);
     const bool focus = !cp && strstr(set, "focus=1") != NULL;
     char side[8] = "";
