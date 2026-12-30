@@ -136,8 +136,8 @@ jobs:
           NAME: NBT-AndroidAuto-Installer-${{ github.run_number }}-${{ steps.short.outputs.sha }}
         run: |
           mkdir -p out/python
-          mv installer/dist/NBT-AndroidAuto-Installer.exe "out/$NAME.exe"
-          cp installer/nbt_aa_installer.py installer/requirements.txt installer/README.md out/python/
+          mv installer/dist/NBT-AndroidAuto-Installer "out/$NAME-windows"
+          cp installer/nbt_aa_installer.py installer/nbt_ssh_unlock.py installer/requirements.txt installer/README.md installer/NOTICE.md out/python/
           cp -r installer/payload out/python/payload
 
       - name: Upload the installers
