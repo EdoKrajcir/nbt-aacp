@@ -34,6 +34,10 @@
 /* there while a wireless Android Auto session runs, from the phone's connection to the end: its Bluetooth address, 12
  * lowercase hex digits (native_service; nbt_knob's call link). Never for the cable or CarPlay. */
 #define NBT_AA_WIRELESS_SESSION "/fs/ram3/nbt-aa-wireless-session"
+/* there while nbt_btlink is allowed to accept AAW requests and poll/open iAP1 (native_service); absent = passive SDP mode
+ * where AAW is registered for Samsung/One UI pairing and reconnect discovery without opening iAP1. Passive only from its
+ * start on: native_service ends it when wireless stops, and starts it again */
+#define NBT_BTLINK_ACTIVE "/fs/ram3/nbt-btlink-active"
 #define NBT_USB_ID_MAX 64
 #define NBT_NAME_MAX 64
 

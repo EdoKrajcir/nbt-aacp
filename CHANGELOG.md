@@ -11,6 +11,17 @@ seen in a car, "host" that it was only tested on a PC or in the emulator.
 
 ### Cluster and head-up display
 
+- **The songs coming up, as a list in the cluster (CarPlay).** A turn of the roller or a push opens it with the song playing in
+  focus, a push on another song plays it, on the one playing it plays or pauses, two quick ones start it over. Up to 500 songs of
+  the iPhone's queue; an app without a queue, and Android Auto, keep next / previous. iDrive's own list no longer opens over
+  ours. In Apple's Music the phone's repeat sign may flicker once at the first song of a new playlist, see
+  `docs/CLUSTER-LISTS.md` (S1rWellingt0n, #313): car (F32 with a 6WA, parked).
+- **The roller works again after a phone call.** On cars whose list of sound sources always holds a few extra ones, the first
+  call never counted as over, and the roller stayed with iDrive until a restart (samcastello-png, 480): host, with that car's own
+  messages.
+- **A quick turn of the roller moves as many rows as you turned.** Anything faster than one step at a time was thrown away
+  (480, #313): host.
+- **iDrive's empty list no longer stays over ours** when it comes in the moment ours is being sent (tofandao-stack, #313): host.
 - **6WA clusters need no option files any more.** The plug-in finds out by itself which one it is (6WA-extended or
   6WA-full), where it sits on the MOST bus and whether the guidance is on the HUD. Your files still work, and
   `cluster-f15-hud-off` and `guidance-active-off` switch the new part off (logisk, #304): car (F10 and X3 F25 with
@@ -126,8 +137,16 @@ seen in a car, "host" that it was only tested on a PC or in the emulator.
   second started the wait again each time, so its last picture stayed (from NBT-AAD, Tom Pryor): host.
 - Android Auto: leftovers of an unfinished message no longer get into the next one, and messages over 16 KB go out in parts
   (from NBT-AAD, Pawel Stryjewski): host.
+- **A phone you unticked for wireless, or removed from the car, no longer keeps the next one off our Wi-Fi.** It stayed on, or
+  came back with the saved password, and as the Wi-Fi has room for one phone the other one was refused for as long as it did.
+  The place belongs to the phone whose CarPlay or Android Auto runs now; 15 s after that, or at once when it is unticked,
+  another one gets it (etozhewhsk's log, discussion 468, and lvwonx, discussion 429): host.
 - **A phone on the cable that isn't ticked: the screen says so,** and where to tick it, instead of "No phone connected"
   (kaiserdj, #414): car (MINI F56).
+- **Wireless Android Auto: the phone finds us from the car's start on.** The service it looks for on Bluetooth came only when our
+  wireless started, and a phone that was connected to the car by then never asked for it (#394). It is there as long as a phone
+  is ticked for wireless now, also while one is on the cable (kaiserdj, #411): car (MINI F56). When wireless starts, the
+  service is made anew at once, so a phone that was on the cable asks again, and the iPhone's service waits until then: host.
 - **The navigation voice no longer stutters with "Mute audio when announcing navigation" ticked (CarPlay).** On F3 it was written 2
   to 3 % slower than the car plays it. It goes out at the music's rate now, so nothing is converted twice (tofandao-stack's logs,
   OrpheeGT's idea, logisk, #405): car (F10). And the next bit of sound is due from when the last one was due, not from when we were
@@ -211,6 +230,22 @@ seen in a car, "host" that it was only tested on a PC or in the emulator.
 
 ### Installer and web page
 
+- **The Windows installer is a zip with a folder now, not one `.exe`.** Defender and Bitdefender took the single file, which unpacked
+  the car's programs out of itself, for a trojan and deleted it (p-splichal, squidbust, Brickerl1, MrRovers530, 5yjd48s9v2-commits and
+  others, discussions 366 and 391). Unpack it and start the `.exe` in it. The web page's update takes the zip, the Windows or the
+  Python one; from a version up to 199 update once with the stick or the cable: host (Bitdefender leaves it alone, Defender's
+  cloud check not seen yet).
+- **The installer can open and close SSH itself** on an original, locked NBT over the ENET cable, so no separate tool is needed
+  for the network way. It accepts only the original NBT, saves the unit's original state on the PC first, and reports success only
+  once a real SSH banner answers on port 22; **Close SSH** restores that saved state. Ported with credit from Kammelleon's
+  myNBT-iD4-Apps (the method is mmsa-tech's nbt-tool), see `installer/NOTICE.md`: host (PC only, not yet tried on a car).
+- **The installer asks for less.** The USB stick comes first, is found when you plug it in, and is formatted only if it has to be,
+  after a question. For the network cable the password is enough, the address and the port are found by themselves; they, the slot
+  and the user are under **Advanced**. After an install over the cable it offers the restart: host (Windows, not in a car).
+- **The installer shows whether the car is connected and whether SSH is open,** by itself, and says in one line what was done and
+  what comes next; every step is under **Show log**. A small window with Windows' own controls, sharp and whole on a laptop at
+  150 % too: host (Windows, not in a car).
+- **"Reboot head unit" works with the USB way too,** over an ENET cable, without SSH or a password: host.
 - **TERMINAL_UI doesn't have to be coded, the instructions were wrong.** Only REMOTE_HMI counts, or SRM. Switching TERMINAL_UI on
   turned the iDrive screen black in several cars (jordan-trahanov, LaMD97 and others, put together by logisk, discussion 453): car.
 - **"Save diagnostic logs" takes personal data out of the zip:** street names, phone names and numbers, Wi-Fi names, addresses
