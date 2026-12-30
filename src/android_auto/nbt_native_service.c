@@ -1164,9 +1164,16 @@ static char g_dpi_env[16];   /* NBT_VID_DPI as native_service was started with i
 
 static void pad_cursor(void)
 {
-    /* "Touchpad moves a cursor in Android Auto" (nbt_knob): the touch pad declared to the phone gives places, not
-     * swipes (patches/nbt-aad-zz-touch-cursor.patch); read before each session, as the dpi */
-    if (access("/var/opt/hmi/data/rw/NbtAndroidAutoRT/touch-cursor", F_OK) == 0)
+    /* a test of nbt_knob's cursor, "focus=1" in the package file touch-cursor: the touch pad declared to the phone gives
+     * places, not swipes (patches/nbt-aad-zz-touch-cursor.patch); read before each session, as the dpi */
+    char set[64] = "";
+    FILE* f = fopen("/var/opt/hmi/data/rw/NbtAndroidAutoRT/touch-cursor", "r");
+    if (f) {
+        if (!fgets(set, sizeof(set), f))
+            set[0] = 0;
+        fclose(f);
+    }
+    if (strstr(set, "focus=1"))
         setenv("NBT_PAD_ABSOLUTE", "1", 1);
     else
         unsetenv("NBT_PAD_ABSOLUTE");
@@ -1218,7 +1225,42 @@ static Child wifi_spawn(char* const args[])
     return spawn(args, 0, "wifi.log");
 }
 
-static Child g_btlink;   /* nbt_btlink: asks the car's phones, for as long as nbt_iapgate runs */
+static Child g_btlink;   /* nbt_btlink: keeps AAW SDP registered; active mode accepts AAW and polls iAP1 */
+
+static long long g_link_next;   /* it may be started (again) from then on; 0 = not started yet, or ended by us */
+
+/* only while a phone is ticked for wireless: else nothing of ours is in the car's Bluetooth. Every loop calls it, the
+ * wired sessions' too: a tick counts within 2 s */
+static void btlink_up(void)
+{
+    static long long next;
+    char* args[] = {"./nbt_btlink", 0};
+    if (!g_local_wifi || ms() < next)
+        return;
+    next = ms() + 2000;
+    if (wireless_off()) {
+        end(&g_btlink);
+        return;
+    }
+    if (alive(&g_btlink) || ms() < g_link_next)
+        return;
+    if (g_link_next)
+        printf("[native] local wireless: nbt_btlink ended (status %d): again\n", g_btlink.status);
+    g_btlink = spawn(args, 0, "btlink.log");
+    g_link_next = ms() + 10000;
+}
+
+/* Wireless stops: nbt_btlink ends, before the gate. It closes the phones' links and what is still on its way (a connect
+ * answered later would make /dev/IAP1 with no gate in front of it). btlink_up() starts it again, passive. */
+static void btlink_passive(void)
+{
+    if (access(NBT_BTLINK_ACTIVE, F_OK) == 0) {
+        end(&g_btlink);
+        unlink(NBT_BTLINK_ACTIVE);
+        g_link_next = 0;
+    }
+    unlink(NBT_AA_PHONE);
+}
 
 /* seconds since a phone last asked for Android Auto over Bluetooth and has not come yet; -1 = none */
 #define AA_PHONE_S 90
@@ -1281,7 +1323,6 @@ static void nbt_wifi_up(Child* wifi)
  * again after 10 s (nbt_wifi waits for the stick itself; exit 3 = switched off by NBT_WIFI=0: not again). */
 static void local_wifi_up(Child* wifi, Child* gate)
 {
-    static long long link_next;
     static long long gate_next;
     static int source;
     if (source != g_onboard) {   /* the stick came or went: nbt_wifi again, for the other one */
@@ -1298,25 +1339,23 @@ static void local_wifi_up(Child* wifi, Child* gate)
         *gate = spawn(args, 0, "iapgate.log");
         gate_next = ms() + 10000;
     }
-    if (!alive(&g_btlink) && ms() >= link_next) {
-        char* args[] = {"./nbt_btlink", 0};
-        if (link_next)
-            printf("[native] local wireless: nbt_btlink ended (status %d): again\n", g_btlink.status);
-        g_btlink = spawn(args, 0, "btlink.log");
-        link_next = ms() + 10000;
+    if (access(NBT_BTLINK_ACTIVE, F_OK)) {
+        const int fd = open(NBT_BTLINK_ACTIVE, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+        if (fd >= 0)
+            close(fd);
     }
+    btlink_up();
     nbt_wifi_up(wifi);
 }
 
-/* a wired iPhone with the stick plugged in: nbt_wifi stays (or is started) so the wired session can offer its network
- * ("set up over the cable", docs/WIRELESS-LOCAL-WIFI.md); the gate is not needed */
+/* a wired phone with the stick plugged in: nbt_wifi stays (or is started) so the wired session can offer its network
+ * ("set up over the cable", docs/WIRELESS-LOCAL-WIFI.md); the gate is not needed, nbt_btlink is passive */
 static void local_wifi_wired(Child* wifi, Child* gate)
 {
     static long long wifi_next;
-    end(&g_btlink);   /* before the gate: it closes the phone's channel, and until then BMW's iPod driver stays out */
-    unlink(NBT_AA_PHONE);
+    btlink_passive();
     if (alive(gate)) {
-        printf("[native] local wireless: nbt_iapgate stopped (a wired iPhone)\n");
+        printf("[native] local wireless: nbt_iapgate stopped (a wired phone)\n");
         end(gate);
     }
     if (!alive(wifi) && ms() >= wifi_next) {
@@ -1332,11 +1371,11 @@ static void local_wifi_wired(Child* wifi, Child* gate)
 
 static void local_wifi_down(Child* wifi, Child* gate, const char* why)
 {
-    if (!alive(wifi) && !alive(gate) && !alive(&g_btlink))
+    const int was_active = access(NBT_BTLINK_ACTIVE, F_OK) == 0;
+    if (!alive(wifi) && !alive(gate) && !was_active)
         return;
-    printf("[native] local wireless: stopping nbt_wifi, nbt_iapgate and nbt_btlink (%s)\n", why);
-    end(&g_btlink);   /* closes the phone's channel first; the gate last, it keeps BMW's iPod driver out until then */
-    unlink(NBT_AA_PHONE);
+    printf("[native] local wireless: stopping nbt_wifi and nbt_iapgate (%s)\n", why);
+    btlink_passive();   /* the gate last, it keeps BMW's iPod driver out until then */
     end_within(wifi, WIFI_GRACE);
     end(gate);
     unlink(WIFI_SOCKET);
@@ -1819,6 +1858,10 @@ int main(int argc, char** argv)
         knob = spawn(args, 0, "knob.log");
         setenv("LD_LIBRARY_PATH", CINEMO_LIBRARY_PATH, 1);
     }
+    /* Start nbt_btlink early in passive mode so AAW UUID is registered in WICOME SDP as soon as BT boots
+     * (even before HMIReady, or while on USB), preventing Samsung/One UI SDP cache misses. */
+    unlink(NBT_BTLINK_ACTIVE);
+    btlink_up();
 
     /* decoder mode at boot (car 2026-11-18): with the phone already plugged in, nbt_decoder started ~19 s after boot
      * (our plugin starts the service as soon as iDrive loads it) showed its first pictures from 23 s on, and from
@@ -1879,6 +1922,7 @@ int main(int argc, char** argv)
     /* ---- one Android Auto session per loop pass ---- */
     while (!stopping && alive(&lease)) {
         const int held = alive(&carplay);   /* started while iDrive booted, waiting for CARPLAY_HOLD: that iPhone */
+        btlink_up();
         /* Optional HMI gate (file gate.mode in the runtime directory): the phone is only touched after the Android Auto
          * page in the HMI was opened, which creates /fs/ram3/nbt-aa-request (see src/idrive/aa_entry_plugin.cpp). */
         if (gate && access(HMI_REQUEST_FILE, F_OK)) {
@@ -2104,6 +2148,7 @@ int main(int argc, char** argv)
             unticked = 0;
             while (!stopping && alive(&carplay) && alive(&ndec)) {
                 usleep(200000);
+                btlink_up();
                 if (type == PHONE_BRIDGE)
                     keep_wireless(session);
                 else
@@ -2313,6 +2358,7 @@ int main(int argc, char** argv)
                 while (!stopping && alive(&capture) && (dmode ? alive(&ndec) : alive(&http)) &&
                        (live || dmode || (alive(&decoder) && (hw || alive(&frames))))) {
                     usleep(200000);
+                    btlink_up();
                     keep_reported(session);
                     if (sess_usb[0] && !nbt_usb_on(NBT_USB_DIR, sess_usb)) {
                         unticked = 1;
@@ -2408,6 +2454,7 @@ int main(int argc, char** argv)
 done:
     end(&carplay);
     local_wifi_down(&wifi, &iapgate, "the service stops");
+    end(&g_btlink);
     /* nbt_decoder stays for the next service run (keep_decoder) */
     if (dmode && alive(&ndec))
         kept = 1;

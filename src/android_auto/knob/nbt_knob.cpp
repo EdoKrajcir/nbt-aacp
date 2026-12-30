@@ -30,8 +30,9 @@
 //   fkt C30  0x80 = one step up, 0x7e = one step down, 0x7f = no step (also sent with every press)
 //   fkt C31  01 pressed, 00 released
 // Startup NEXT (user 2026-11-17: once per start, Android Auto skipped to the next song; knob.log of that boot showed one
-// WHEEL_UP ~30-60 s after start with nobody touching the roller): only 0x80 / 0x7e count as one step (before, any value
-// above / below 0x7f did). That status report is ff, 40-90 s after start, in every tester's knob.log we have (2026-12-15).
+// WHEEL_UP ~30-60 s after start with nobody touching the roller). That status report is ff, 40-90 s after start, in every
+// tester's knob.log we have (2026-12-15): no step. A quick turn is one message with its steps, 0x7f + up / - down: 7b..83 in
+// two knob.logs of 2026-12-29 (discussion 480, PR 313), thirty 81 in a row while scrolling up; at most 8 are taken.
 // The raw value is logged. The first C30 is no longer skipped as a baseline: in two logs it was a real turn (7e;
 // discussion 71, and jacksonattwood's in discussion 58, where the cluster then showed the HMI's empty list).
 // Phone list (user 2026-11-17: the roller also skipped songs while scrolling the contact list opened with the steering
@@ -102,6 +103,7 @@
 #include "most/client.hpp"
 #include "kombi_list.hpp"
 #include "cluster_scene.hpp"
+#include "song_list.hpp"
 #include "car/ccs_config.hpp"
 #include "car/ccs_input.hpp"
 #include <dirent.h>
@@ -189,6 +191,7 @@ nbt::CtrlSources g_ctrl;  // the controllers, by their knob turns; protocol 1: C
 
 bool sessionRunning();
 bool stateIsAndroid();
+bool carPlaySession();
 // the Android Auto picture is on screen AND a phone session runs (NAV's audio action)
 bool aaActive() { return access("/fs/ram3/nbt-aa-hidden", F_OK) != 0 && sessionRunning(); }
 
@@ -218,13 +221,22 @@ volatile bool g_padOn = false, g_padUsed = false;
 // ... or, over Android Auto with "Touchpad moves a cursor" ticked (the package's touch-cursor), a laptop's touchpad
 // (pad_cursor.hpp): fingers on the phone's touch screen instead of keys. Only with the picture whose pixels are the touch
 // screen's (decoder.720, the whole width); nbt_decoder draws the cursor (cursor_shm.h). touch-cursor may hold settings
-// for tests: "speed=150 focus=0"
+// for tests: "speed=150 focus=1 gesture=0". gesture=0: without the controller's own gesture recognition (C43), which alone
+// tells two fingers from one. C41's gesture mode switches it on; iDrive uses 0xB5 and 0xBD (discussion 207), which of them
+// does it, and with which letters asked for, is not known: kPadModes one after the other until C43 and C44 both come
 #define CURSOR_PKG "/var/opt/hmi/data/rw/NbtAndroidAutoRT/"
 #define CURSOR_RUN "/fs/ram3/nbt-aa-native/"
 pthread_mutex_t g_curMx = PTHREAD_MUTEX_INITIALIZER;   // g_cur, g_curOn: callback thread and main loop
 nbt::PadCursor g_cur;
 bool g_curOn = false;
 volatile uint32_t* g_curWord = NULL;
+struct PadMode { uint8_t letters, gestures; };
+const PadMode kPadModes[] = { { 0x0F, 0xB5 }, { 0x0F, 0xBD }, { 0x00, 0xB5 }, { 0x00, 0xBD }, { 0x0F, 0x00 } };   // the last: as without
+const int kPadModeLast = (int)(sizeof(kPadModes) / sizeof(kPadModes[0])) - 1;
+volatile bool g_padGesture = false;
+volatile unsigned g_padC43 = 0, g_padC44 = 0;   // messages since the last C41 with another mode
+volatile long long g_padAt = 0;                 // the last of them
+unsigned g_padOdd = 0;   // lines of C43 and of samples without a place, as g_padRaw
 unsigned g_padRaw = 0;   // messages of the pad written to the log since the page came up
 
 // under g_curMx: the events to the phone (in their order: nothing goes in between), the cursor to nbt_decoder
@@ -234,7 +246,7 @@ void cursorOut(const std::string& out) {
         forward(out.data(), out.size());
         for (size_t at = 0, end; (end = out.find('\n', at)) != std::string::npos; at = end + 1)
             if (out.compare(at, 5, "T 3 2") && out.compare(at, 3, "T 7"))   // no moves, no focus
-                printf("[Cursor->AA] %s\n", out.substr(at, end - at).c_str());
+                printf("[Cursor->phone] %s\n", out.substr(at, end - at).c_str());
     }
     if (g_cur.visible() != was) {
         was = g_cur.visible();
@@ -270,7 +282,10 @@ void cursorTick() {
 // main thread: our page came (with a session) or went; true = the pad is the cursor's
 bool cursorPage(bool shown) {
     char set[64] = "";
-    bool on = shown && stateIsAndroid() && access(CURSOR_RUN "decoder.720", F_OK) == 0 && access(CURSOR_RUN "split800", F_OK) != 0 &&
+    // CarPlay: the same lines, nbt_carplay makes its touch screen's reports of them; only if this session's iPhone was told
+    // of one (carplay.touch, made by nbt_carplay). Its picture is 1280x480, the touch screen's pixels, in every mode
+    const bool cp = carPlaySession();
+    bool on = shown && (cp ? access(CURSOR_RUN "carplay.touch", F_OK) == 0 : stateIsAndroid() && access(CURSOR_RUN "decoder.720", F_OK) == 0) && access(CURSOR_RUN "split800", F_OK) != 0 &&
               access(CURSOR_PKG "mini-screen", F_OK) != 0;
     if (on) {
         const int fd = open(CURSOR_PKG "touch-cursor", O_RDONLY);
@@ -282,30 +297,54 @@ bool cursorPage(bool shown) {
         }
     }
     int speed = 100;
+    const int sens = on ? open(CURSOR_PKG "touch-sensitivity", O_RDONLY) : -1;   // none: 50 %
+    if (sens >= 0) {
+        char b[8] = "";
+        const ssize_t n = read(sens, b, sizeof(b) - 1);
+        b[n > 0 ? n : 0] = 0;
+        close(sens);
+        if (*b >= '0' && *b <= '9') speed = nbt::PadCursor::speedOf(atoi(b));
+    }
     if (const char* p = strstr(set, "speed=")) speed = atoi(p + 6);
-    const bool focus = !strstr(set, "focus=0");
+    const bool focus = !cp && strstr(set, "focus=1") != NULL;
     char side[8] = "";
     const int fd = on ? open("/fs/ram3/nbt-aa-drive-side", O_RDONLY) : -1;
     if (fd >= 0) {
         if (read(fd, side, sizeof(side) - 1) < 0) side[0] = 0;
         close(fd);
     }
+    g_padGesture = on && strstr(set, "gesture=0") == NULL;
     pthread_mutex_lock(&g_curMx);
     if (g_curOn || on) {
         std::string out;
         g_cur.hide(out);
         cursorOut(out);
     }
-    if (on) g_cur.setup(speed, focus, !strncmp(side, "right", 5));
+    if (on) g_cur.setup(speed, focus, !strncmp(side, "right", 5), cp ? nbt::PadCursor::kBarCarPlay : nbt::PadCursor::kBar);
     if (on && !g_curWord && !(g_curWord = nbt_cursor_open(1))) printf("[Cursor] no shared memory (%s): not drawn\n", strerror(errno));
     g_curOn = on;
     pthread_mutex_unlock(&g_curMx);
-    if (on) printf("[Cursor] the pad moves a cursor over Android Auto (speed %d %%, focus follows: %s)\n", speed, focus ? "yes" : "no");
+    if (on) printf("[Cursor] the pad moves a cursor over %s (speed %d %%, focus follows: %s)\n", cp ? "CarPlay" : "Android Auto", speed, focus ? "yes" : "no");
     return on;
 }
 // the first messages of the pad each time the page is shown, as they are: what this controller sends is not known yet
 void padRaw(const nbt::most::View& m, const char* what) {
-    if (!m.data || ++g_padRaw > 12) return;
+    if (!m.data) return;
+    bool odd = false;        // two fingers, and one finger's gestures without each move: more of those
+    if (!strcmp(what, "C43")) {
+        odd = m.len < 11 || m.data[10] > 1 || m.data[5] != 2;
+        if (!odd) return;
+        static uint8_t last[11];               // each comes twice (to 2021 and 2027); callback thread only
+        if (m.len >= 11) {
+            if (!memcmp(last, m.data, 11)) return;
+            memcpy(last, m.data, 11);
+        }
+    } else if (!strcmp(what, "C44")) {
+        pthread_mutex_lock(&g_curMx);
+        odd = g_curOn && g_cur.twoFingers();
+        pthread_mutex_unlock(&g_curMx);
+    }
+    if (odd ? ++g_padOdd > 1200 : ++g_padRaw > 12) return;
     char b[80] = "";
     int n = 0;
     for (size_t i = 0; i < m.len && i < 20; ++i) n += snprintf(b + n, sizeof(b) - n, " %02x", m.data[i]);
@@ -326,6 +365,8 @@ void onPad(const nbt::most::View& m) {   // callback thread
     static nbt::Touchpad pad;
     if (!g_padOn) return;
     g_padUsed = true;
+    ++g_padC44;
+    g_padAt = nowMs();
     padRaw(m, "C44");
     pthread_mutex_lock(&g_curMx);
     const bool cursor = g_curOn;
@@ -346,6 +387,20 @@ void onPad(const nbt::most::View& m) {   // callback thread
     printf("[Pad->AA] turn %d key %d\n", o.turn, o.key);
     forward(line, (size_t)n);
 }
+// C43: the controller's own gestures, over Android Auto for two fingers
+void onGesture(const nbt::most::View& m) {   // callback thread
+    if (!g_padOn || !m.data) return;
+    ++g_padC43;
+    g_padAt = nowMs();
+    padRaw(m, "C43");
+    pthread_mutex_lock(&g_curMx);
+    if (g_curOn && g_padGesture) {
+        std::string out;
+        g_cur.gesture(m.data, m.len, nowMs(), out);
+        cursorOut(out);
+    }
+    pthread_mutex_unlock(&g_curMx);
+}
 bool flagHas(const char* path);
 // main thread, every loop: "pad on" as our page comes to the front, again 1.5 s later (iDrive switches the pad off as a
 // touch screen of its own goes), then every 20 s without a finger on it
@@ -357,11 +412,23 @@ void padIfNeeded(nbt::most::Client& most) {
     const bool now = !flagHas("/fs/ram3/nbt-aa-hidden") && sessionRunning();
     if (now != shown) {
         shown = now;
-        g_padRaw = 0;
-        g_padOn = cursorPage(now) || (now && access("/var/opt/hmi/data/rw/NbtAndroidAutoRT/touchpad", F_OK) == 0);
+        g_padRaw = g_padOdd = 0;
+        // one or the other, as in the menu: with the cursor chosen no gestures, over CarPlay either
+        g_padOn = cursorPage(now) || (now && access("/var/opt/hmi/data/rw/NbtAndroidAutoRT/touchpad", F_OK) == 0 &&
+                                      access(CURSOR_PKG "touch-cursor", F_OK) != 0);
         next = sent = 0;
     }
     if (!g_padOn || !g_selfDev) return;
+    static int mode = 0;     // of kPadModes; kept while this program runs
+    if (g_padGesture && mode < kPadModeLast && sent > 1 && (g_padC43 ? g_padC44 == 0 && g_padC43 >= 12 : g_padC44 >= 12) &&
+        nowMs() - g_padAt > 400) {             // a second of touches and only one of the two came; the finger is off the pad
+        printf("[Pad] gesture mode %02x, letters %02x: %u gestures, %u places; the next one\n", kPadModes[mode].gestures,
+               kPadModes[mode].letters, g_padC43, g_padC44);
+        ++mode;
+        next = sent = 0;
+        g_padC43 = g_padC44 = 0;
+        g_padUsed = false;
+    }
     if (g_padUsed && sent > 1) next = nowMs() + 20000;
     g_padUsed = false;
     if (nowMs() < next) return;
@@ -370,9 +437,10 @@ void padIfNeeded(nbt::most::Client& most) {
     m.dst = 0x3002; m.src = g_selfDev; m.fblock = 0xE5; m.inst = 0x01; m.fkt = 0xC41; m.opType = 0x0;
     uint8_t d[8];
     nbt::Touchpad::onMessage(d, counter);
+    if (g_padGesture) { d[1] = kPadModes[mode].letters; d[6] = kPadModes[mode].gestures; }
     m.data.assign(d, d + 8);
     const bool ok = most.send(m);
-    if (++sent <= 2) printf("[Pad] on (E5/01 C41 to 3002): %s\n", ok ? "sent" : "FAILED");
+    if (++sent <= 2) printf("[Pad] on (E5/01 C41 to 3002), gesture mode %02x, letters %02x: %s\n", d[6], d[1], ok ? "sent" : "FAILED");
     next = nowMs() + (sent == 1 ? 1500 : 20000);
 }
 
@@ -392,6 +460,7 @@ void onE5(const nbt::most::View& m, void* user) {
     if (m.inst == 0x01 && m.fkt == 0xC20 && m.op == 0xC) onC20(m, user);
     if (m.inst == 0x01 && m.fkt == 0xC44 && m.op == 0xC) onPad(m);
     if (m.inst == 0x01 && m.fkt == 0xC45 && m.op == 0xC) onLetter(m);
+    if (m.inst == 0x01 && m.fkt == 0xC43 && m.op == 0xC) onGesture(m);
 }
 
 uint8_t nextCounter(uint8_t c) { c = (uint8_t)(c + 1); return c == 0xFF ? 0 : c; }   // 0xFF = "ignore" (firmware)
@@ -568,11 +637,12 @@ void wheelValue(uint16_t fkt, uint8_t v) {
         printf("[Wheel] %s %02x: phone list open, not for the phone\n", fkt == 0xC30 ? "roller" : "push", v);
         return;
     }
-    // one step (up 0x80, down 0x7e) and the short push (on its release) go to the cluster's lists (kl, main thread),
+    // the steps (up above 0x7f, down below) and the short push (on its release) go to the cluster's lists (kl, main thread),
     // which also send the media keys
     if (fkt == 0xC30) {
-        if (v != 0x80 && v != 0x7e && v != 0x7f) printf("[Wheel] roller value %02x: not one step, ignored\n", v);
-        if (v == 0x80 || v == 0x7e) kl::event(kl::kTurn, v == 0x7e ? 1 : -1);
+        const int steps = 0x7f - v;
+        if (abs(steps) > 8) printf("[Wheel] roller value %02x: no steps, ignored\n", v);
+        else if (steps) kl::event(kl::kTurn, steps);
     } else {
         // roller push (car 2026-11-23: 01 pressed, 00 released, 3.4 s apart when held; the roller reports 7f once a
         // second meanwhile). Short: on the release, at once (user 2026-12-03: no double push any more, so no wait for
@@ -1680,7 +1750,8 @@ void btWaitIfNeeded() {
     g_btWaitTel = tel;
     // only for a phone that may have wireless (owner 2026-12-21): the last CarPlay phone unticked in Settings >
     // Connections > Wireless is not asked for (cp_iap2.c would refuse it); said once per wait
-    if (access(kBtWait, F_OK) == 0) {
+    const bool waits = flagHas(kBtWait);
+    if (waits) {
         static bool said = false;
         uint8_t a[6];
         unsigned sel = 0;
@@ -1693,7 +1764,7 @@ void btWaitIfNeeded() {
         }
         said = false;
     }
-    if (access(kBtWait, F_OK) != 0) {
+    if (!waits) {
         if (g_btWaitNext && access("/dev/IAP1", F_OK) == 0 && !g_btEnsureAt && !g_btCdWant) {   // the iPhone's iAP is up
             printf("[BT] the iPhone's iAP channel opened (its audio is up): its telephone looked at in 30 s\n");
             g_btEnsureAt = nowMs() + 30000;
@@ -2288,8 +2359,12 @@ std::string telWant() {
     static long long movedMs = 0;
     static long long emptyMs = 0;       // since when the file reads as nothing after a want
     static bool emptySaid = false;
+    static long long lookedMs = -100;
     char b[48] = "", what[16] = "";
     unsigned long n = 0;
+    const long long now = nowMs();
+    if (last.empty() && now - lookedMs < 100) return last;   // nothing wanted: not 50 opens a second of the RAM disk
+    lookedMs = now;
     if (FILE* f = fopen(kTelWant, "r")) {
         if (!fgets(b, sizeof(b), f)) b[0] = 0;
         fclose(f);
@@ -2297,7 +2372,6 @@ std::string telWant() {
     if (sscanf(b, "%15s %lu", what, &n) != 2) what[0] = 0;
     const bool none = !strcmp(what, "none");
     if (none) what[0] = 0;
-    const long long now = nowMs();
     // "nothing" only once it lasts 500 ms (car 2026-12-12): an nbt_carplay that rewrites the file in place could be
     // read between its truncate and its write, and that empty read took the call connection down mid-call (the far
     // end unheard; once the connection did not come back). nbt_carplay now renames a whole file over it; this guards
@@ -2496,7 +2570,7 @@ void voiceIfNeeded() {
 // Call end (user 2026-11-20: an incoming call paused the music, picking it up played it again; it must stay paused
 // until the call is over). Ringing and talking need not be one unbroken connection 090 in the table. So the call ends
 // only once the table has had no call connection and no other interrupting connection (not a main source, not our b8)
-// for 2 s; the [Source] table lines show what the car did.
+// for 2 s (one that was there before the call does not count); the [Source] table lines show what the car did.
 long long g_callGoneMs = 0;                    // under g_voiceMx: the call connection left the table (0 = still there)
 // CarPlay (user 2026-12-01): the iPhone's own calls are left to the iPhone (it pauses and resumes its music itself);
 // only another phone's call on the car's telephone pauses CarPlay's music. Which one it is: the iPhone's call state
@@ -2901,6 +2975,19 @@ void callIfNeeded() {
 // not a main source, -1 none
 void voiceSourceState(int auxState, int other, const nbt::most::View& m) {
     pthread_mutex_lock(&g_voiceMx);
+    // A traffic announcement: 038 (FM), 03b-03d (DAB), all of category 02 in BMW's table. It mutes ours without a button (state
+    // 03, 038 beside it 0.2 s later: OrpheeGT's car, #348), so the phone is paused here; its end is the voice dialog's, below
+    bool news = false;
+    for (size_t i = 2; i + 2 < (size_t)m.len; i += 3) {
+        const unsigned id = (unsigned)m.data[i] << 8 | m.data[i + 1];
+        news |= id == 0x038 || (id >= 0x03b && id <= 0x03d);
+    }
+    if (news && auxState > 0 && g_auxPause && !g_voicePaused && sessionRunning() && mediaState() == 2) {
+        printf("[Voice] traffic announcement: pause the phone until it is over\n");
+        wheelKeyLine(85, 1, "NEWS_PAUSE");
+        wheelKeyLine(85, 0, "NEWS_PAUSE");
+        g_voicePaused = g_voiceMuted = true;
+    }
     if (auxState == g_auxState) { pthread_mutex_unlock(&g_voiceMx); return; }
     printf("[Voice] Android Auto source %02X: %s", g_auxSource,
            auxState == 0 ? "playing" : auxState > 0 ? "muted (interrupting connection)" : "not in the table");
@@ -2911,7 +2998,7 @@ void voiceSourceState(int auxState, int other, const nbt::most::View& m) {
     g_auxState = auxState;
     if (g_voicePaused) {
         if (auxState > 0) g_voiceMuted = true;
-        else if (auxState == 0 && g_voiceMuted) voiceResume("voice dialog over");
+        else if (auxState == 0 && g_voiceMuted) voiceResume("voice dialog or announcement over");
         else if (auxState < 0) { g_voicePaused = false; printf("[Voice] Android Auto source left: no resume\n"); }
     }
     pthread_mutex_unlock(&g_voiceMx);
@@ -2938,9 +3025,14 @@ int g_prevMain = -1;            // the last real main source (for "AUX chosen", 
 
 void onSource(const nbt::most::View& m, void*) {
     if (m.fkt != 0xC03 || m.len < 2) return;
-    // {00 00} then per connection {id hi, id lo, state}: state 00 playing, 04 muted by an interrupting connection
+    // {00 00} then per connection {id hi, id lo, state}: state 00 playing, 01 muted, 03 paused by the car (a
+    // traffic announcement), 04 muted by an interrupting connection
     int s = -2, aux = -1, other = -1, call = -1;
     bool interrupting = false, micBusy = false, ring093 = false, call090 = false;
+    // the last table without a call: what is in it does not hold the call (samcastello-png's F11, discussion 480: 014, 08d, 013
+    // and 120 are always there, so its first call never ended and the roller stayed iDrive's)
+    static uint8_t noCall[2 + 3 * 8];
+    static size_t noCallLen = 0;
     unsigned foreign = 0;   // the CarPlay-only call mode's guard: a telephone connection not ours
     for (size_t i = 2; i + 2 < (size_t)m.len && i < 2 + 3 * 8; i += 3) {
         const unsigned id = (unsigned)m.data[i] << 8 | m.data[i + 1];
@@ -2954,7 +3046,13 @@ void onSource(const nbt::most::View& m, void*) {
         if (call < 0 && isCallConnection(id) && !ours) call = (int)id;
         if (isBmwMicConnection(id)) micBusy = true;
         if (isBmwMicConnection(id) && !ours && !foreign) foreign = id;
-        if (!isMainSource(id) && id != 0xb8 && id != g_auxSource && !ours) interrupting = true;
+        bool before = false;
+        for (size_t k = 2; k + 2 < noCallLen; k += 3) before |= noCall[k] == m.data[i] && noCall[k + 1] == m.data[i + 1];
+        if (!before && !isMainSource(id) && id != 0xb8 && id != g_auxSource && !ours) interrupting = true;
+    }
+    if (call < 0 && !g_callActive) {
+        noCallLen = m.len < sizeof(noCall) ? m.len : sizeof(noCall);
+        memcpy(noCall, m.data, noCallLen);
     }
     g_telForeign = foreign;
     g_telRing.inTable = ring093;
@@ -3844,7 +3942,7 @@ void onKnob(const nbt::car::CcsEvent& ev, void*) {
     // (its retry after an ignored focus event), which must not pull Android Auto back over the iDrive screen chosen now
     if (!ev.keycode && ev.kind == 1 && ev.down && !ev.cancel) {
         int fd = open("/fs/ram3/nbt-aa-leave", O_WRONLY | O_CREAT | O_TRUNC, 0644);
-        if (fd >= 0) close(fd);
+        if (fd >= 0) { if (write(fd, ev.what, strlen(ev.what)) < 0) {} close(fd); }   // MENU leaves a camera display (pdc_state.hpp)
     }
     if (!ev.keycode) return;
     if (cursorKnob(ev)) return;
@@ -3980,15 +4078,17 @@ int probe() {
 // The HMI keeps sending its own lists for the same keys (PHONE: "Connect telephone", the roller: its media list) and
 // closes them 3-4 s later; the cluster shows the last one it got. So nbt_knob subscribes to the HMI's FBlock CA
 // (notification SetAll at 2010..202F, as nbt_knob --notify; every 10 s until the HMI answers) and sends its list again
-// 40 ms after each list or close of the HMI's while one of ours is up (the track list closes with the HMI's instead).
-// The HMI's position updates (C03) are left alone.
+// 40 ms after each list or close of the HMI's while one of ours is up (the track and phone lists close with the HMI's
+// instead; the songs come back once after its close and stay for their own time).
+// The HMI's position updates (C03) are left alone. While it has never answered, nothing tells when its list came over
+// ours: ours goes again 250 ms after every key then (its own comes about 100 ms after one).
 namespace {
 namespace kl {
 const char* const kFavFirst = "/var/opt/hmi/data/rw/NbtAndroidAutoRT/favourites-first";
 const char* const kRt = "/var/opt/hmi/data/rw/NbtAndroidAutoRT/";
-enum Kind { kNone, kRecents, kFavs, kRing, kDial, kCall, kEnded, kMedia, kMenu };
+enum Kind { kNone, kRecents, kFavs, kRing, kDial, kCall, kEnded, kMedia, kMenu, kSongs };
 const char* const kKindName[] = { "none", "recent calls", "favourites", "incoming call", "dialling", "call",
-                                  "call ended", "track", "overlay menu" };
+                                  "call ended", "track", "overlay menu", "songs" };
 enum { kTimeoutMs = 5000, kMediaMs = 10000, kEndedMs = 3000, kMaxRows = 30, kHmiAfterMs = 40, kAgainMs = 250,
        kLateMs = 3400, kSubscribeMs = 10000 };
 
@@ -4032,7 +4132,9 @@ struct List {
     uint8_t id;
     long long until;                // it closes then (0: stays)
     long long sentMs;
-    long long againAt, lateAt;      // the phone list: sent again then (after the HMI's own list, see step)
+    long long againAt, lateAt;      // sent again then (after the HMI's own list, see step)
+    long long againKeyAt;           // a key since againAt was set (the HMI not heard): once more after it
+    bool backAfterClose;            // the songs came back after a close of the HMI's: not again until a key
 };
 List g_cur;
 uint8_t g_nextId = 0x80;
@@ -4045,14 +4147,21 @@ long long g_callPollMs = 0, g_titlePollMs = 0;
 std::string g_title;
 titlewait::Kept g_kept;         // the closed track list's title in the cluster (title_wait.hpp)
 long long g_closedMs = 0;       // our last close
+songs::Queue g_songs;           // kSongs: the queue as read, ...
+unsigned g_songFirst = 0;       // ... the song in the list's first row
+int g_songPlaying = -1;         // ... and the one playing (0-based)
+int g_songsGone = 0;            // polls without the file
+enum { kPushTwiceMs = 700 };
+unsigned g_pushSong = 0;        // the song playing that was pushed last, and when (songPush)
+long long g_pushSongMs = -kPushTwiceMs - 1;
 
-bool readText(const char* path, std::string& out) {
+bool readText(const char* path, std::string& out, size_t most = 16384) {
     out.clear();
     FILE* f = fopen(path, "r");
     if (!f) return false;
     char b[1024];
     size_t n;
-    while ((n = fread(b, 1, sizeof(b), f)) > 0 && out.size() < 16384) out.append(b, n);
+    while ((n = fread(b, 1, sizeof(b), f)) > 0 && out.size() < most) out.append(b, n);
     fclose(f);
     return true;
 }
@@ -4120,13 +4229,17 @@ void listFile(bool open) {
 void show(nbt::most::Client& most, const char* why) {
     List& c = g_cur;
     c.id = newId();
+    c.sentMs = nowMs();   // before it goes: a list of the HMI's that comes meanwhile is over it (step sends ours again)
     send(most, kombi::kContent, kombi::content(c.id, c.rows), 1);
     send(most, kombi::kPosition, kombi::position(c.id, (unsigned)c.rows.size(), c.active, c.focus), 0);
     send(most, kombi::kInfo, kombi::info(c.id, c.info), 0);
     listFile(true);
-    c.sentMs = nowMs();
     std::string t;
-    for (size_t i = 0; i < c.rows.size(); ++i) {
+    if (c.kind == kSongs) {   // not the titles: testers post the log
+        char b[64];
+        snprintf(b, sizeof(b), "%u to %u of %u", g_songFirst + 1, g_songFirst + (unsigned)c.rows.size(), g_songs.total);
+        t = b;
+    } else for (size_t i = 0; i < c.rows.size(); ++i) {
         if (i) t += " | ";
         t += c.rows[i].text.empty() ? (c.rows[i].sym == 1 ? "<prev>" : c.rows[i].sym == 2 ? "<next>" : "") : c.rows[i].text;
     }
@@ -4156,13 +4269,13 @@ void begin(Kind k, const kombi::Info& info, int timeoutMs) {
     g_cur.info = info;
     g_cur.focus = g_cur.active = 0;
     g_cur.until = timeoutMs ? nowMs() + timeoutMs : 0;
-    g_cur.againAt = g_cur.lateAt = 0;
+    g_cur.againAt = g_cur.lateAt = g_cur.againKeyAt = 0;
 }
 void add(const kombi::Row& r, const std::string& act) { g_cur.rows.push_back(r); g_cur.act.push_back(act); }
 void addText(const std::string& t, const std::string& act) { add(kombi::textRow(t, !act.empty()), act); }
 void extend() {
     if (g_cur.until)
-        g_cur.until = nowMs() + (g_cur.kind == kEnded ? kEndedMs : g_cur.kind == kMedia ? kMediaMs : kTimeoutMs);
+        g_cur.until = nowMs() + (g_cur.kind == kEnded ? kEndedMs : g_cur.kind == kSongs ? kMediaMs : kTimeoutMs);
 }
 
 // the phone's signal bars: the iPhone's signal strength (nbt_carplay, 0..5)
@@ -4238,31 +4351,36 @@ void command(const std::string& c) {
 // the track playing: nbt_carplay's file with CarPlay, the Android Auto session's (patches/nbt-aad-aa_session-media-
 // title.patch, the phone's media metadata) otherwise; the same lines (title, artist, queue position)
 const char* nowFile() { return carPlaySession() ? "/fs/ram3/nbt-cp-nowplaying" : "/fs/ram3/nbt-aa-nowplaying"; }
-std::string nowTitle() {
+// the three lines: title, artist, "queue index queue count"
+std::vector<std::string> nowLines() {
     std::string s;
     readText(nowFile(), s);
-    return split(s, '\n')[0];
+    std::vector<std::string> l = split(s, '\n');
+    l.resize(3);
+    return l;
 }
 // the title as the track list shows it: "|| " before it while paused (user 2026-12-04; the cluster's font has no
 // play / pause signs, car 2026-12-04: ASCII is safe), nothing while playing; /fs/ram3/nbt-aa-media (2 playing,
-// 3 paused) comes from either phone. A change of either redraws the list (step).
+// 3 paused) comes from either phone. Beside it the song's place in the queue, "Title 5/25", where one is given
+// (songs::withPlace; CarPlay with a queue only). A change of either redraws the list (step).
 // After a skip from the list "..." until the phone names the new song, not the old one (title_wait.hpp).
 titlewait::Wait g_titleWait;
+std::string nowTitle() { return nowLines()[0]; }
 std::string shownTitle() {
-    const std::string t = nowTitle();
-    if (titlewait::waiting(g_titleWait, t, nowMs())) return titlewait::kText;
-    return (mediaState() == 3 ? "|| " : "") + t;
+    const std::vector<std::string> l = nowLines();
+    if (titlewait::waiting(g_titleWait, l[0], nowMs())) return titlewait::kText;
+    return songs::withPlace((mediaState() == 3 ? "|| " : "") + l[0], songs::place(l[2]));
 }
 // a track list can be shown: a session runs and its title comes (CarPlay always; Android Auto once the phone has sent
 // a title: before that, and with a phone that sends none, the roller keeps its keys)
 bool trackList() {
     return sessionRunning() && (carPlaySession() || access("/fs/ram3/nbt-aa-nowplaying", F_OK) == 0);
 }
-// the track list: the cluster draws symbol 01 (top) as next, 02 (bottom) as previous (car 2026-12-03, user); 10 s
-// (user: a track change can take a while over the network)
+// the track list: the cluster draws symbol 01 (top) as next, 02 (bottom) as previous (car 2026-12-03, user); it
+// closes by itself 5 s after the last action, and with iDrive's list while iDrive still opens its own
 void mediaList(unsigned focus) {
     g_title = shownTitle();
-    begin(kMedia, kombi::skipListInfo(), kMediaMs);
+    begin(kMedia, kombi::skipListInfo(), kTimeoutMs);
     add(kombi::symbolRow(1, 2), "next");
     add(kombi::textRow(g_title, true), "playpause");
     add(kombi::symbolRow(2, 1), "prev");
@@ -4281,7 +4399,6 @@ void skipTrack(nbt::most::Client& most, bool next) {
     mediaKey(next ? 87 : 88, next ? "CLUSTER_NEXT" : "CLUSTER_PREVIOUS");
     mediaList(g_cur.focus);
     show(most, "skip");
-    if (!g_hmiHeard) g_cur.againAt = nowMs() + kAgainMs;   // over the HMI's own, as in onTurn
 }
 
 // no list open: the cluster gets the title of the song playing all the same (title_wait.hpp), as the track list's content
@@ -4301,6 +4418,114 @@ void keepTitle(nbt::most::Client& most, long long hmi, bool hmiFree, long long n
     if (t != g_kept.title) printf("[Cluster] track, no list open: \"%s\" to the cluster (%02X)\n", t.c_str(), id);
     g_kept.title = t;
     g_kept.ms = now;
+}
+
+// --- songs ---
+// The iPhone's queue to choose from (discussion 134), while nbt_carplay has it (/fs/ram3/nbt-cp-queue, cp_iap2.c), the
+// track list otherwise. The radio's station list as the form: the song playing marked, the focus on it. A push plays
+// the song in focus (on the one playing: play / pause). At most kMaxRows go to the cluster, the next ones when the focus
+// leaves them. Closes like the track list.
+const char* const kSongFile = "/fs/ram3/nbt-cp-queue";
+enum { kSongMax = 65536 };   // of it: 500 songs of 72 bytes (cp_iap2.c, QUEUE_TITLE)
+// beside it while its list may not be the queue's (it changes, or what plays does not fit it): the open list stays and
+// nothing is chosen from it, and none is opened from it
+const char* const kSongWait = "/fs/ram3/nbt-cp-queue-wait";
+int playingSong() { return songs::place(nowLines()[2]).index; }
+// the cluster's row (from 1) that shows the song, 0: none
+unsigned songRow(unsigned song) {
+    return song >= g_songFirst && song - g_songFirst < g_cur.rows.size() ? song - g_songFirst + 1 : 0;
+}
+// the rows around song focus out of g_songs
+void songRows(unsigned focus) {
+    g_songFirst = songs::firstRow(g_songs, focus, kMaxRows);
+    begin(kSongs, kombi::stationListInfo(), kMediaMs);
+    for (unsigned i = g_songFirst; g_cur.rows.size() < kMaxRows && g_songs.has(i); ++i)
+        add(kombi::stationRow(songs::row(g_songs, i)), "song");
+    g_cur.focus = songRow(focus);
+    g_cur.active = songRow(g_songPlaying);
+}
+bool songList() {
+    std::string s;
+    if (!carPlaySession() || access(kSongWait, F_OK) == 0 || !readText(kSongFile, s, kSongMax) || !songs::parse(s, g_songs))
+        return false;
+    g_songPlaying = playingSong();
+    g_songsGone = 0;
+    if (g_songPlaying < 0 || !g_songs.has((unsigned)g_songPlaying)) return false;
+    songRows((unsigned)g_songPlaying);
+    return true;
+}
+unsigned songFocus() { return g_songFirst + g_cur.focus - 1; }
+void songMove(nbt::most::Client& most, int dir) {
+    const unsigned to = songFocus() + (unsigned)dir;
+    if (!g_songs.has(to)) return;
+    if (songRow(to)) {
+        g_cur.focus = songRow(to);
+        position(most);
+        return;
+    }
+    songRows(to);
+    show(most, "the next rows");
+}
+void songPush() {
+    // the rows on screen must be the file's: until songPoll has drawn a new list, a row may name another song than would play
+    std::string s;
+    songs::Queue q;
+    if (access(kSongWait, F_OK) == 0 || !readText(kSongFile, s, kSongMax) || !songs::parse(s, q) || q.head != g_songs.head) {
+        printf("[Cluster] push on a song while the queue changes: nothing\n");
+        return;
+    }
+    const unsigned song = songFocus();
+    // the song playing: a push plays / pauses; a second one right after it starts the song over (the first has paused
+    // it, or not: Play goes out with it, which leaves a song that plays alone)
+    const bool same = (int)song == playingSong();
+    if (same) {
+        const long long t = nowMs();
+        const bool twice = song == g_pushSong && t - g_pushSongMs <= kPushTwiceMs;
+        g_pushSong = song;
+        g_pushSongMs = twice ? -kPushTwiceMs - 1 : t;   // a third push is a first one again
+        if (!twice) { mediaKey(g_wheelPush, "CLUSTER_PLAY_PAUSE"); return; }
+    }
+    char b[48];
+    snprintf(b, sizeof(b), "%u %u\n", song, g_songs.list);
+    touchFile("/fs/ram3/nbt-cp-song.new", b);
+    rename("/fs/ram3/nbt-cp-song.new", "/fs/ram3/nbt-cp-song");
+    printf("[Cluster] to the iPhone: song %u of %u%s\n", song + 1, g_songs.total, same ? ", from its beginning" : "");
+    if (same) mediaKey(126, "CLUSTER_PLAY");
+}
+// every 300 ms while it is open: another song plays, another list or part of it. The file goes away for a moment at a
+// change of song or queue; the list closes when it stays away
+void songPoll(nbt::most::Client& most) {
+    std::string s;
+    songs::Queue q;
+    const int playing = playingSong();
+    if (!readText(kSongFile, s, kSongMax) || !songs::parse(s, q)) {
+        if (++g_songsGone >= 10) close(most, "no queue any more");
+        return;
+    }
+    g_songsGone = 0;
+    if (access(kSongWait, F_OK) == 0) return;   // the list on screen stays as it is, its mark too
+    if (playing < 0 || !q.has((unsigned)playing)) return;
+    if (q.head == g_songs.head && playing == g_songPlaying) return;
+    const long long until = g_cur.until;
+    const bool onIt = (int)songFocus() == g_songPlaying;   // the focus goes with the song playing while it is on it
+    const unsigned focus = onIt ? (unsigned)playing : songs::keepFocus(g_songs, q, songFocus(), (unsigned)playing);
+    const bool same = q.head == g_songs.head;
+    g_songs = q;
+    g_songPlaying = playing;
+    if (same && songRow(focus)) {
+        g_cur.active = 0;   // a new mark: 0 first, then the row, as the HMI marks a new station
+        position(most);
+        g_cur.focus = songRow(focus);
+        g_cur.active = songRow((unsigned)playing);
+        position(most);
+        return;
+    }
+    const long long againAt = g_cur.againAt, againKeyAt = g_cur.againKeyAt;
+    songRows(focus);
+    g_cur.until = until;
+    g_cur.againAt = againAt;
+    g_cur.againKeyAt = againKeyAt;
+    show(most, same ? "another song" : "the queue changed");
 }
 
 // --- overlay menu ---
@@ -4373,6 +4598,7 @@ void act(nbt::most::Client& most, const std::string& a) {
     else if (!a.compare(0, 5, "dial ")) { command(a); close(most, "dialling"); }
     else if (a == "prev" || a == "next") skipTrack(most, a == "next");
     else if (a == "playpause") mediaKey(g_wheelPush, "CLUSTER_PLAY_PAUSE");
+    else if (a == "song") songPush();
     else if (a == "avg") {
         const char* const file = "/fs/ram3/nbt-aa-avgspeed";
         if (unlink(file) == 0) printf("[Cluster] average speed off\n");
@@ -4406,25 +4632,26 @@ void callAgain(nbt::most::Client& most, const char* why) {
     show(most, why);
     if (!g_hmiHeard) g_cur.againAt = nowMs() + kAgainMs;
 }
-// dir +1 a step down (0x7e: the focus one row down), -1 up. In a list (the track list too, user 2026-12-03) it moves
+// steps: down (each moves the focus one row down), negative up. In a list (the track list too, user 2026-12-03) it moves
 // the focus. With none open (or "Call ended"): the track list with the focus on the arrow of that direction (up:
 // next, the top row; down: previous, the bottom one), no skip (user 2026-12-04: a turn is a glance at the title; a
 // push on the arrow skips). CarPlay and Android Auto alike (user 2026-12-04); an Android Auto phone that has sent no
 // title yet: the skip at once, as before (trackList).
-void onTurn(nbt::most::Client& most, int dir) {
+void onTurn(nbt::most::Client& most, int steps) {
+    const int dir = steps > 0 ? 1 : -1;
     if (g_cur.kind != kNone && g_cur.kind != kEnded) {
-        if (moveFocus(dir)) position(most);
+        for (; steps; steps -= dir) {
+            if (g_cur.kind == kSongs) songMove(most, dir);
+            else if (moveFocus(dir)) position(most);
+        }
         extend();
         return;
     }
     if (callNow()) { callAgain(most, "turn"); return; }   // no track skips during the iPhone's call
     if (!wheelAllowed(dir > 0 ? "WHEEL_DOWN" : "WHEEL_UP")) return;
     if (trackList()) {
-        mediaList(dir > 0 ? 3 : 1);
+        if (!songList()) mediaList(dir > 0 ? 3 : 1);   // the songs: the focus on the one playing, whichever way
         show(most, "turn");
-        // an HMI that never answers our notification request: its own empty list ("no result") came ~100 ms later and
-        // stayed till a push (bartekbilin, discussion 40, F10 6WA): ours again over it, as the phone list does
-        if (!g_hmiHeard) g_cur.againAt = nowMs() + kAgainMs;
         return;
     }
     mediaKey(dir > 0 ? g_wheelDown : g_wheelUp, dir > 0 ? "WHEEL_DOWN" : "WHEEL_UP");
@@ -4439,7 +4666,11 @@ void onPush(nbt::most::Client& most) {
     if (callNow()) { callAgain(most, "push"); return; }
     if (g_cur.kind == kRing || g_cur.kind == kDial) return;
     if (!wheelAllowed("WHEEL_PUSH")) return;
-    if (trackList()) { mediaList(2); show(most, "push"); return; }
+    if (trackList()) {
+        if (!songList()) mediaList(2);   // one list: the queue where there is one, its song playing in focus
+        show(most, "push");
+        return;
+    }
     mediaKey(g_wheelPush, "WHEEL_PUSH");
 }
 void onLong(nbt::most::Client& most) {
@@ -4530,6 +4761,9 @@ void step(nbt::most::Client& most) {
     g_hmiTexts.clear();
     pthread_mutex_unlock(&g_mx);
     const long long now = nowMs();
+    static long long hmiSeen = 0;
+    if (hmi != hmiSeen) printf("[Cluster] the HMI's own list %s, %lld ms ago\n", hmiClosed ? "closed" : "sent", now - hmi);
+    hmiSeen = hmi;
     // the HMI's notifications: asked for until it answers (it sends its lists' state at once), again every 10 s (car
     // 2026-12-03: asked once at start, right after boot, the HMI's "Connect telephone" stayed over ours)
     if (!heard && now >= g_subscribeAt) {
@@ -4548,23 +4782,33 @@ void step(nbt::most::Client& most) {
     // a call on the car's own telephone: the roller and the cluster are iDrive's (kaiserdj's F56, PR 415: our track list went
     // over the call, and its end cleared it)
     const bool carCall = (n || g_cur.kind != kNone) && !callNow() && access("/fs/ram3/nbt-aa-call", F_OK) == 0;
+    bool key = false;   // of the roller's (PHONE: onPhone sends its list again itself)
     for (int i = 0; i < n; ++i) {
         if (carCall && q[i].ev != kPhone) printf("[Cluster] roller left to iDrive (a call)\n");
         else if (q[i].ev == kTurn) onTurn(most, q[i].arg);
         else if (q[i].ev == kPush) onPush(most);
         else if (q[i].ev == kLong) onLong(most);
         else if (q[i].ev == kPhone && phoneMode) onPhone(most);
+        if (q[i].ev != kPhone) key = true;
     }
     // which title the HMI's own list has, next to ours (only then: its phone lists' names stay out of the log)
     if (g_cur.kind == kMedia && !hmiTexts.empty()) printf("[Cluster] the HMI's own list: %s\n", hmiTexts.c_str());
     // an HMI that never answers says nothing of its lists: no key of the wheel for 10 s, then none is up
     keepTitle(most, hmi, heard ? hmiClosed || !hmi : now - g_carKeyMs > 10000, now);
+    if (key) g_cur.backAfterClose = false;
     if (g_cur.kind == kNone) return;
     if (carCall) {   // not closed: that would clear iDrive's
         printf("[Cluster] %s left to iDrive (a call)\n", kKindName[g_cur.kind]);
         g_cur.kind = kNone;
         listFile(false);
         return;
+    }
+    // an HMI that never answers our notification request: its own empty list ("No entries exist") comes ~100 ms after
+    // each key and stays over ours (bartekbilin, discussion 40, F10 6WA; car 2026-12-25): ours again after every key.
+    // Keys closer together than that: once each time the time is up, and once after the last
+    if (key && !heard) {
+        if (!g_cur.againAt) g_cur.againAt = nowMs() + kAgainMs;
+        else g_cur.againKeyAt = nowMs();
     }
     if (!sessionRunning()) { close(most, "no session"); return; }
     if (g_cur.kind == kMenu && !wheelAllowed("the overlay menu")) { close(most, "another source"); return; }
@@ -4575,13 +4819,27 @@ void step(nbt::most::Client& most) {
     if (g_cur.until && now >= g_cur.until) { close(most, "time"); return; }
     if (g_cur.kind == kMedia && now - g_titlePollMs >= (g_titleWait.until ? 100 : 300)) {
         g_titlePollMs = now;
+        const long long keyAgainAt = g_cur.againAt, keyAgainKeyAt = g_cur.againKeyAt;
+        if (songList()) {   // the queue came while the track list is up (a new playlist): the songs at once, for their time
+            g_cur.againAt = keyAgainAt;
+            g_cur.againKeyAt = keyAgainKeyAt;
+            show(most, "the queue came");
+            return;
+        }
         if (shownTitle() != g_title) {
-            const long long until = g_cur.until;
+            const long long until = g_cur.until, againAt = g_cur.againAt, againKeyAt = g_cur.againKeyAt;
             mediaList(g_cur.focus);
             g_cur.until = until;
+            g_cur.againAt = againAt;
+            g_cur.againKeyAt = againKeyAt;
             show(most, "title");
             return;
         }
+    }
+    if (g_cur.kind == kSongs && now - g_titlePollMs >= 300) {
+        g_titlePollMs = now;
+        songPoll(most);
+        if (g_cur.kind == kNone) return;
     }
     if (hmi > g_cur.sentMs && now - hmi >= kHmiAfterMs) {
         // the HMI's close cleared our track list too; sent again, it blinked back, more than once when the HMI opened and
@@ -4589,12 +4847,25 @@ void step(nbt::most::Client& most) {
         // phone lists the same (SFGtoha, discussion 58, 2026-12-16: recent calls blinked back 4-6 s after the last turn)
         // Unless the last key was the web page's: the HMI never saw it, so its close is the timer of the car's last key,
         // not this list's end (owner 2026-12-19: the phone list scrolled from the page closed ~5 s after PHONE)
-        if ((g_cur.kind == kMedia || g_cur.kind == kRecents || g_cur.kind == kFavs) && hmiClosed && g_carKeyMs >= g_webKeyMs)
+        // The songs stay for their own time (kMediaMs after the last key): the HMI's list for that key is its empty one
+        // and closes 3-4 s later, while the driver still reads. Ours comes back once after such a close; a second close
+        // without a key ends it, so that it cannot blink on and on
+        const bool back = g_cur.kind == kSongs && hmiClosed && !g_cur.backAfterClose;
+        if (!back && (g_cur.kind == kMedia || g_cur.kind == kSongs || g_cur.kind == kRecents || g_cur.kind == kFavs) &&
+            hmiClosed && g_carKeyMs >= g_webKeyMs)
             close(most, "with the HMI's");
-        else show(most, "again, over the HMI's");
+        else {
+            if (back) g_cur.backAfterClose = true;
+            show(most, back ? "again, after the HMI's close" : "again, over the HMI's");
+        }
         return;
     }
-    if (g_cur.againAt && now >= g_cur.againAt) { g_cur.againAt = 0; show(most, "again, after the HMI's own"); return; }
+    if (g_cur.againAt && now >= g_cur.againAt) {
+        g_cur.againAt = g_cur.againKeyAt && g_cur.againKeyAt + kAgainMs > now ? g_cur.againKeyAt + kAgainMs : 0;
+        g_cur.againKeyAt = 0;
+        show(most, "again, after the HMI's own");
+        return;
+    }
     if (g_cur.lateAt && now >= g_cur.lateAt) { g_cur.lateAt = 0; show(most, "again, after the HMI's close"); }
 }
 

@@ -87,7 +87,7 @@ int main(int argc, char** argv)
     check("over the popup: its rim", laid() > 50);
     g_carplay = 1;
     cursor_policy(t += 40);
-    check("not over CarPlay", !g_sub.cur_in && !laid());
+    check("over CarPlay too", g_sub.cur_in && laid());
     g_carplay = 0;
     cursor_policy(t += 40);
     g_win.shown = 0;

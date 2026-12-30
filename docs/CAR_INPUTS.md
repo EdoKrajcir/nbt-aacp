@@ -538,24 +538,56 @@ running and no phone connected:
 
 ## touch-cursor
 
-**Unknown:** whether an NBT's controller sends the letters it recognises (C45, known from an i3 only), whether Android Auto's highlight follows places on the touch pad, whether the phone takes two fingers for the
-zoom (the touch screen is declared as type 2), and whether the speed feels right.
+**Unknown:** whether a tap on the pad
+is told from a finger that rests on it, whether the phone takes two fingers for the zoom (the touch screen is declared as
+type 2), and whether the speed feels right. Car 2026-12-29 (F36): the cursor comes and moves, a push taps. Its place given
+to the phone's touch pad as well made Android Auto's highlight run from button to button: off since (`focus=1` for tests).
+Turning did not zoom but tapped: its two fingers began 80 px apart, too close for Android to zoom (about 150 are needed);
+220 since.
 
-**In the car,** Android Auto in full screen, Settings > Interaction > "Touchpad moves a cursor in Android Auto (test)" on,
-then the phone connected again:
+**In the car,** Android Auto in full screen, Settings > Interaction > "Touchpad moves a cursor (iPhone: after reconnect)" on:
 
 1. Slide a finger over the pad: does a round cursor come up in the middle and follow it? Gone 5 s after the last move?
-2. Does Android Auto's highlight jump to the button under the cursor? Push: is that button taken?
-3. On the map: turn right and left. Does it zoom, and at the cursor?
-4. In a list: slide along the pad's right edge, up and down.
-5. Write a letter on the pad, slowly, then two more (only the log takes them for now).
+2. Tap the pad with the cursor on a button: is it taken? A push too? Any tap you did not mean? Does Android Auto's
+   highlight stay still while the cursor moves, and Waze's keyboard open?
+3. On the map: two fingers apart and together. Does it zoom, and at the cursor? Turn the knob: any tap? There must be none.
+4. In a list: slide two fingers up and down; on the map: in all directions. Then tap, and at once slide one finger: does it
+   drag, without a tap? Any tap you did not mean, in any of these?
+5. Write a letter on the pad, slowly, then two more (only the log takes them for now; NBT controllers do recognise them: F10, F31, discussions 207 and 16).
 6. The log:
 ```
 %CAR% "grep -e Pad -e Cursor /fs/ram3/nbt-aa-native/knob.log | tail -200; grep -h -e 'touch pad' -e 'touch ->' /fs/ram3/nbt-aa-native/*.log | tail -60"
 ```
-For tests the file `touch-cursor` in the package folder may hold `speed=150 focus=0` (percent; no highlight that follows).
+Settings > Interaction > "Touchpad sensitivity" (file `touch-sensitivity`): 0 % half as far, 50 % as before, 100 % twice; read when
+the picture is shown again.
+For tests the file `touch-cursor` in the package folder may hold `speed=150` (percent, instead of that) and
+`gesture=0` (without the two fingers below).
 
-**Send back:** the answers to 1-5 and the output of step 6.
+Two fingers: the cursor stays; pinching zooms at it, both the same way drags one finger there. The controller tells of them
+in C43 only. F36, 2026-12-29: gesture mode B5 in C41 switches it on (the first one tried). A second finger that comes later
+ends the first one's drag, and that end arrives up to 0.2 s into the two: taken for the end of both, it cut scrolls into
+pieces (some 24 px in 40 ms, perhaps a tap to the phone) and made the zoom start again; ignored since. A finger lifted a
+moment after the other is no tap any more. Dragging, scrolling and zooming lagged (car, 2026-12-29): the pad's
+two places in 80 ms went out at once and the phone got the last; now four steps of 20 ms, and the way made before a scroll is
+told from a zoom (about 0.25 s, the pad's own messages) is caught up with. With two fingers half the pad's height is half the picture's or more (faster = further). That build (kurzor11) clicked by itself
+with two fingers, mostly near the picture's edges, and the app menu did not scroll (car, 2026-12-30): what was left of the way
+or of the zoom made the phone's fingers come down once more for a few pixels, which is a click. Now they go 90 px at least,
+the zoom's two 37 each. The next one (kurzor12) still clicked at the edge when the app menu was dragged sideways, ran far on in
+it, and Waze's map did not move with a button at the right or at the top (car, 2026-12-30): from the edge the finger went to the
+other one, on the buttons. Now it always comes down by the cursor, 100 px and more off the edges, goes 28 px aside and back at
+first (a list that scrolls the other way takes it then, no click) and is still for 60 ms before it is lifted (no running on).
+Tested against a stand-in for a map with buttons, a list, a grid and a row of tiles, and good in the car (F36, Android Auto, 2026-12-30).
+
+**CarPlay** (not tried in any car): with the option ticked as the iPhone connects, `nbt_carplay` declares a touch screen for two
+fingers next to the knob (display features 0x0a, primary input still the knob: as LIVI does) and makes its reports of the same
+lines (`cp_input.c`). Unknown: whether the iPhone keeps the knob's focus as it was with a touch screen declared, whether a
+turn brings the focus back after a tap, and which map apps zoom. Do steps 1-4 there too, and turn, tilt and push the knob
+without a cursor. Unticked and connected again, all must be as before. The log:
+```
+%CAR% "grep -h -e 'info input' -e 'input:' /fs/ram3/nbt-aa-native/carplay-*.log | tail -20"
+```
+
+**Send back:** the answers to 1-5 and the output of step 6; with CarPlay its own answers and log.
 
 ## How the answers come back
 

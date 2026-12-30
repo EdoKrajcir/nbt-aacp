@@ -83,7 +83,7 @@ Turn arrows come from **Apple Maps, Google Maps, Waze and Yandex** on CarPlay, a
 | **2015** | ![works](https://img.shields.io/badge/works-2ea44f?style=flat-square) | | K15072A, L15181A, L15184A, L15325B, M15392A |
 | **2014** | ![works](https://img.shields.io/badge/works-2ea44f?style=flat-square) | One X5 F15 has no music so far | G14024I, H14163B, H14174A, H14202A, I14275A, I14375A, I14472A, L14275A, L14472A |
 | **2013** | ![works](https://img.shields.io/badge/works-2ea44f?style=flat-square) | No music at first? [One setting](#troubleshooting) | B13185A, B13222A, B13322A |
-| **2012** | ![partly](https://img.shields.io/badge/partly-d29922?style=flat-square) | Picture, calls, Siri and navigation voice work. **No music**, and the controller needs a [change by hand](#troubleshooting) | A12201I, C12341I, D12505I |
+| **2012** | ![update it](https://img.shields.io/badge/update%20it-d29922?style=flat-square) | **No music** until the NBT gets newer BMW software: [which one, and how](#nbt-2012) | A12201I, C12341I, D12473I, D12505I |
 | Alpine units | ![works](https://img.shields.io/badge/works-2ea44f?style=flat-square) | Two owners so far | ALB095, ALB1166, N135675 |
 | Another iDrive | ![no](https://img.shields.io/badge/no-cf222e?style=flat-square) | CIC (iDrive 3), NBT Evo (iDrive 5 and 6), EntryNav and everything newer | |
 
@@ -94,6 +94,27 @@ F45, F80, F82, F85, the i3 (I01) and the MINI F56. Yours isn't in the list? With
 
 [![All 133 owner reports](https://img.shields.io/badge/All%20133%20owner%20reports-0a84ff?style=for-the-badge)](docs/COMPATIBILITY.md)
 [![Add yours](https://img.shields.io/badge/Add%20yours-2ea44f?style=for-the-badge)](../../discussions/new?category=compatibility-reports)
+
+<a name="nbt-2012"></a>
+### Your NBT software is from 2012? Update it first
+
+That's `NBT_A12…`, `NBT_C12…` and `NBT_D12…`. Picture, calls, Siri and the navigation voice work on it, **music doesn't**, and no setting
+changes that. The source the plug-in plays music through only came with BMW's software of 2013.
+
+Your NBT itself is fine. BMW has newer software for the same unit, and [cars built in 2012 that run it](docs/COMPATIBILITY.md#nbt-software-of-2012)
+play music like any other.
+
+| Your car | Update to |
+|---|---|
+| 5, 6 and 7 Series (F01, F02, F06, F07, F10, F11, F12, F13, F18) | **NBT_O16255A** |
+| 1 and 3 Series (F20, F21, F30, F31, F35) | **NBT_L15184A** |
+
+These are the newest BMW lists for them. Music starts with `NBT_B13185A` from 2013, but if you update anyway, take the newest.
+
+- **Who does it:** a BMW dealer, or a coder who flashes head units with E-Sys. It takes about two hours.
+- **It's a real flash, not a USB update.** The car needs a strong power supply the whole time. If it breaks off halfway, the NBT can be dead. Don't
+  make it the first thing you ever flash.
+- **Afterwards** plan on SSH access, coding and the plug-in again. Nobody has told us yet what stays, so ask about your map code too.
 
 <a name="clusters"></a>
 ### Which cluster do I have?
@@ -166,6 +187,11 @@ slower. Setting it up, and what to do when it doesn't connect: **[docs/WIRELESS.
 > restarts, or loss of camera, parking assistance and other functions. Read the
 > [disclaimer](#disclaimer-and-limitation-of-liability) and the [known limitations](#known-limitations) first.
 
+> [!NOTE]
+> **Your antivirus may call the Windows installer a trojan and delete it.** We take it for a false alarm: older releases that used to
+> be fine are hit now too. Leave your antivirus on and use the [Python version](installer/README.md#without-the-app-windows-macos-linux),
+> the same installer as plain text. [What we know, and how to check your download](docs/TROUBLESHOOTING.md#your-antivirus-says-the-installer-is-a-trojan).
+
 **Pick your way.** Both end up the same. The newest builds are marked **Pre-release** on the
 [Releases](../../releases) page: more fixes, tried in fewer cars.
 
@@ -181,8 +207,10 @@ slower. Setting it up, and what to do when it doesn't connect: **[docs/WIRELESS.
 - **The original NBT**: [check yours](#compatibility).
 - **A Windows PC** for the installer. On a Mac or Linux use the
   [Python version](installer/README.md#without-the-app-windows-macos-linux).
-- **REMOTE_HMI and TERMINAL_UI active in the HU_NBT coding**, with E-Sys or any other coding tool. Not coded? Tick **Install with
-  SRM (without REMOTE_HMI coding)** in the installer instead ([new too](docs/SRM.md)).
+- **REMOTE_HMI active in the HU_NBT coding**, with E-Sys or any other coding tool. Many cars have it already. Not coded? Tick
+  **Install with SRM (without REMOTE_HMI coding)** in the installer instead ([new too](docs/SRM.md)).
+- **Leave TERMINAL_UI as it is.** It isn't needed, and switching it on turned the iDrive screen black in several cars until the old
+  coding was put back.
 - **A good, short USB data cable** for the phone, or [one of the six adapters](#wi-fi-adapters).
 - **For the USB stick way:** a stick you can erase (FAT32).
 - **For the network way:** an ENET cable to the OBD port, and **SSH root access** to the NBT. Unlock it once with
@@ -191,34 +219,30 @@ slower. Setting it up, and what to do when it doesn't connect: **[docs/WIRELESS.
 
 ### With a USB stick
 
-1. **Download the installer** from [Releases](../../releases/latest) (the `.exe`) and start it.
-2. Set **Method** to **USB stick**, choose the stick, and leave **Slot** on *the one not running (default)*.
-   **Format the drive as FAT32 first** erases everything on the stick.
-3. Click **Write USB update**. The stick now holds `UPD12345.BIN`.
+1. **Download the installer** from [Releases](../../releases/latest) (the `-windows.zip`, up to 2026.12.29.199 the `.exe`), unpack it
+   and start `NBT-AndroidAuto-Installer.exe` in it. [Your antivirus says it's a trojan?](docs/TROUBLESHOOTING.md#your-antivirus-says-the-installer-is-a-trojan)
+2. Plug in the stick: the installer finds it by itself. Tick **Install with SRM** only if REMOTE_HMI isn't coded.
+3. Click **Write USB update**. If the stick isn't FAT32 the installer asks first, and formatting erases everything on it. The stick
+   now holds `UPD12345.BIN`.
 4. In the car, plug it in and open <kbd>MENU</kbd> → **Settings** → **Software update**. iDrive then reports an error, such as
    "Operation currently not available": that's expected, the files are already on the head unit by then.
 5. **Take the stick out and restart the head unit.** Lock the car, keep the key away from it and wait until the Start/Stop button
-   and the light switch are dark, 10 to 30 minutes to be sure. Then turn the ignition on. With an ENET cable it's quicker, and
-   that needs no SSH: [all ways to restart it](docs/TROUBLESHOOTING.md#restarting-the-head-unit).
+   and the light switch are dark, 10 to 30 minutes to be sure. Then turn the ignition on. With an ENET cable it's quicker: click
+   **Reboot head unit** in the installer, that needs no SSH ([all ways to restart it](docs/TROUBLESHOOTING.md#restarting-the-head-unit)).
 6. Go on with [After installing](#after-installing).
 
 ### Over the network cable (SSH)
 
-1. **Download the installer** from [Releases](../../releases/latest) (the `.exe`).
+1. **Download the installer** from [Releases](../../releases/latest) (the `-windows.zip`, up to 2026.12.29.199 the `.exe`) and unpack it.
 2. **Connect the laptop** with the ENET cable and turn the ignition on. The car's battery should be well charged: if it's
    low, don't start.
-3. **Start the installer** and fill in the window:
+3. **Start the installer** and choose **Network cable (SSH)**. After a few seconds it shows whether the car is connected and whether
+   SSH is open. Enter the NBT's root **Password**.
 
-   | Field | What to enter |
-   |---|---|
-   | **NBT IP address** | `169.254.199.99` is already there. After a restart the NBT sometimes picks another `169.254.x.x` address |
-   | **Port** | `22`, or `31` if you unlocked SSH with HU Tool |
-   | **User** and **Password** | `root` and the NBT's root password |
-   | **Slot** | Leave it on *the one not running (default)* |
+   The address and the port are found by themselves. **Advanced** has them, the user and the slot, if you ever need them.
 
-4. **Click Install / Update** and wait a few minutes, until the last line says **Done. Now restart iDrive …** If it stops with an
-   error, click it again: it carries on where it stopped ([all messages](docs/TROUBLESHOOTING.md#installer-messages)).
-5. Click **Reboot head unit**.
+4. **Click Install / Update** and wait a few minutes, until it asks whether to restart the head unit now: **Yes**. If it stops with
+   an error, click it again: it carries on where it stopped ([all messages](docs/TROUBLESHOOTING.md#installer-messages)).
 
 ### After installing
 
@@ -276,8 +300,8 @@ Hold <kbd>BACK</kbd> → press <kbd>OPTION</kbd> → **Settings**. The ones most
 |---|---|
 | **The phone is plugged in or paired, but nothing starts** | Tick it in [Settings](#settings) → Connections. Wireless: [if it doesn't connect](docs/WIRELESS.md#if-it-doesnt-connect) |
 | **CarPlay keeps dropping, or the Trust prompt disappears** | Nearly always the cable: a short, good one, straight into the car's USB port. Then tick **Limit supplied power** |
-| **No music, but calls and navigation voice work** | Sound → **Playback method** → **Legacy (F6)**, then restart. Still silent? [Being worked on](../../discussions/238) |
-| **The controller does nothing in CarPlay (NBT of 2012)** | One line in `boot.sh`: [how the owners did it](https://github.com/JayJay3071/nbt-android-auto/issues/203) |
+| **No music, but calls and navigation voice work** | Is your NBT software from 2012? [Update it](#nbt-2012). From 2013: Sound → **Playback method** → **Legacy (F6)**, then restart |
+| **The controller does nothing in CarPlay (NBT of 2012)** | [Install a newer build](docs/TROUBLESHOOTING.md#the-controller-does-nothing-nbt-of-2012), it works by itself there |
 | **Nothing in Multimedia, and holding <kbd>BACK</kbd> does nothing** | It isn't running: [coding, restart, install again](docs/TROUBLESHOOTING.md#it-isnt-there-at-all) |
 | **No arrows in the cluster or the HUD** | Tick **Show directions in cluster / HUD** and start a route. Some 6WA cars [need one more file](docs/CLUSTER-GUIDANCE.md#options) |
 | **No arrows, and the 6WB is a retrofit** | It's the coding of the retrofit, not the plug-in. [Set these two values](docs/TROUBLESHOOTING.md#retrofitted-6wb-no-arrows) before you report it |
@@ -287,7 +311,7 @@ Hold <kbd>BACK</kbd> → press <kbd>OPTION</kbd> → **Settings**. The ones most
 
 ### Known limitations
 
-- **NBT software of 2012:** no music from the phone, and the controller needs a change by hand.
+- **NBT software of 2012:** no music from the phone. [Update it](#nbt-2012).
 - **"Wireless CarPlay" boxes don't work:** they need a USB role switch the NBT can't do.
 - **Rear-seat entertainment:** leave Playback method on Automatic. On Legacy (F6) the rear gets no sound from the phone, and one F02
   had no music in front either.
@@ -306,7 +330,7 @@ cluster](docs/TROUBLESHOOTING.md#retrofitted-6wb-no-arrows). Until then the big 
    the phone.
 
 Installed with a USB stick, without SSH? Tick System → Developer Options → **Enable SSH and SFTP on port 8000** in the car, then
-use port `8000`, user `admin` and password `admin` in the installer (not tried in a car yet).
+choose **Network cable (SSH)** in the installer, user `admin` (under **Advanced**) and password `admin` (not tried in a car yet).
 
 <a name="documentation"></a>
 ## <img src="docs/images/icons/docs.svg" width="28" align="top" alt=""> Documentation

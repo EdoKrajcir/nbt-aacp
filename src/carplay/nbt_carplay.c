@@ -116,7 +116,7 @@ static void* gone_watch(void* arg)
 static void* watch(void* arg)
 {
     long long idle_since = 0;
-    int seen = 0;
+    int seen = 0, session = 0;
     (void)arg;
     while (!g_stop) {
         if (g_reached_at && ms_now() - g_reached_at >= g_opt.seconds * 1000LL) {
@@ -131,6 +131,8 @@ static void* watch(void* arg)
         }
         if (g_opt.wireless_local && !airplay_sessions())
             wifi_link_hang_up_old();
+        else if (g_opt.wireless_local && !session)
+            wifi_link_session(session = 1);
         airplay_night_poll();
         audio_gain_poll();
         location_poll();
@@ -687,6 +689,10 @@ int main(int argc, char** argv)
                  access("/var/opt/hmi/data/rw/NbtAndroidAutoRT/split800", F_OK) != 0;
     if (g_opt.mini)
         g_opt.rounded = 0;
+    /* "Touchpad moves a cursor": a touch screen declared next to the knob, whole screen only. CP_TOUCH tells nbt_knob that
+     * this run's iPhone knows of it (ticked during a session, it counts from the next one). Unticked: all as before */
+    g_opt.touch = !g_opt.mini && access("/var/opt/hmi/data/rw/NbtAndroidAutoRT/touch-cursor", F_OK) == 0 &&
+                  access("/var/opt/hmi/data/rw/NbtAndroidAutoRT/split800", F_OK) != 0;
     for (i = 1; i < argc; ++i) {
         const char* a = argv[i];
         const char* v = i + 1 < argc ? argv[i + 1] : 0;
@@ -754,6 +760,15 @@ int main(int argc, char** argv)
     signal(SIGTERM, stopped);
     signal(SIGINT, stopped);
     signal(SIGPIPE, SIG_IGN);
+    g_opt.touch = g_opt.touch && g_opt.width == 1280 && g_opt.height == 480;
+    unlink(CP_TOUCH);
+    if (g_opt.touch) {
+        FILE* f = fopen(CP_TOUCH, "w");
+        if (f)
+            fclose(f);
+        else
+            g_opt.touch = 0;
+    }
     say("nbt_carplay: %dx%d (view %dx%d, %dx%d mm) at %d fps, state in %s%s%s%s", g_opt.width, g_opt.height,
         g_opt.width, g_opt.view_height, g_opt.width_mm, g_opt.height_mm, g_opt.fps, g_opt.state_dir,
         g_opt.wireless_local ? ", wireless (USB Wi-Fi stick)" : g_opt.wireless ? ", wireless" : "",

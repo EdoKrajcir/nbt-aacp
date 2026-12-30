@@ -80,9 +80,11 @@ struct cp_options {
     char device_id[18], bt_id[18];     /* AirPlay deviceID and bluetoothIDs (wireless: the board's Wi-Fi / BT) */
     int right_hand_drive;              /* /info rightHandDrive: NBT_DRIVE_SIDE=right (native_service, the car's side) */
     int rounded;                       /* "Prefer rounded corners" (carplay.rounded in the package): else square ones */
+    int touch;                         /* the touchpad's cursor (touch-cursor): a touch screen declared as well */
     int mini;                          /* "Enable MINI screen" (mini-screen): view area 1200 wide, 40 px in */
 };
 extern struct cp_options g_opt;
+#define CP_TOUCH "/fs/ram3/nbt-aa-native/carplay.touch"   /* there while the iPhone is told of a touch screen (nbt_knob) */
 #define CAR_NAME (g_opt.car_name[0] ? g_opt.car_name : "BMW NBT")
 extern volatile int g_stop;            /* the whole program ends */
 void cp_reached(int step);             /* a --stop-after step is done */
@@ -198,6 +200,7 @@ const char* airplay_pairing_id(void);
 unsigned long long airplay_features(void);
 void airplay_wireless(const struct iap2_carplay* cp);   /* wireless: the iAP2 tunnel (stream 130) runs iAP2 with cp */
 
+#define HID_TOUCH 0x2a2a2a2au   /* only with g_opt.touch */
 #define HID_KNOB 0x2a2a2a2bu
 #define HID_MEDIA 0x2a2a2a2cu
 #define HID_PHONE 0x2a2a2a2du
@@ -240,7 +243,7 @@ extern volatile int audio_playing;   /* the iPhone's playback state (iAP2 NowPla
 extern volatile long long audio_key_ms;   /* the last media key from nbt_knob (cp_input.c): play after a call stops */
 void audio_set_playing(int playing); /* cp_iap2.c, from NowPlaying */
 void audio_call_state(int on);        /* cp_iap2.c: the iPhone has a call (1) / none (0) */
-void input_media_key(unsigned code);  /* cp_input.c: the media HID now (1 play, 2 pause) */
+void input_media_key(unsigned code);  /* cp_input.c: the media HID now (1 play, 2 pause, 7 repeat) */
 void audio_media_pause(void);        /* a pause key: queued media dropped, arriving media ignored until playing again */
 void audio_media_resume(void);       /* a play key: media taken again at once */
 void audio_main_audio_active(void);  /* cp_airplay.c: modesChanged gave MainAudio to the iPhone */
@@ -278,6 +281,7 @@ void wifi_link_ask(void);                                /* an ARP request for t
 void wifi_link_hang_up(void);                            /* the end: the iPhone's TCP connections reset, and kept for ... */
 void wifi_link_hang_up_old(void);                        /* ... the next run: reset again once the iPhone is heard */
 void wifi_link_beacons(unsigned seconds);                /* nbt_wifi: beacons off that long (0: on) */
+void wifi_link_session(int on);                          /* nbt_wifi: the iPhone keeps its place on the Wi-Fi (0: not) */
 /* cp_bt.c: iAP2 over the car's own Bluetooth (/dev/IAP1) */
 int bt_open(void);                                       /* 0 = open (a reader thread runs), -2 = EBUSY, -1 = other */
 int bt_write(void* ctx, const unsigned char* b, unsigned n);

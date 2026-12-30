@@ -64,8 +64,11 @@ head unit coded `BTAS_IAP` = `aktiv`. A car that is coded so keeps working: the 
 
 ## How a session goes
 
-1. native_service sees the stick (the `usb` tool's list, every second) and no phone and no board: it starts
-   `nbt_iapgate`, `nbt_btlink`, then `nbt_wifi`, then `nbt_carplay --wireless-local`.
+1. While a phone is ticked for wireless, native_service runs `nbt_btlink` from the car's start on. It is passive at first:
+   only the Android Auto service (`AAW`) is registered, and no phone is asked or answered.
+   native_service sees the stick (the `usb` tool's list, every second) and no phone and no board: it starts
+   `nbt_iapgate`, makes `nbt_btlink` active (the iPhone's service too), then starts `nbt_wifi` and
+   `nbt_carplay --wireless-local`.
 2. nbt_wifi: firmware checked (size, SHA-256) and loaded, radio on channel 36, beacons; WL_LINK_UP to nbt_carplay
    (SSID, passphrase, channel, BSSID, our address).
 3. nbt_carplay: its network interface up (MAC = the BSSID), mDNS announces `"BMW 56985"._airplay._tcp` (the car's name, as its Wi-Fi and Bluetooth) (the TXT keys the
@@ -258,7 +261,11 @@ type (1 byte), length (2 bytes, big endian), payload (`src/wifi/wifi_link.h`). B
 ("nbt-wifi-link 1"). nbt_wifi -> nbt_carplay: `WL_LINK_UP` (channel, BSSID, security, SSID, passphrase, address,
 netmask), `WL_LINK_DOWN` (reason), `WL_FRAME_TO_STACK` (an Ethernet frame from the iPhone, decrypted),
 `WL_STA_JOINED` (MAC, after WPA2), `WL_STA_LEFT` (MAC, reason), `WL_LEASE` (MAC, IPv4). nbt_carplay -> nbt_wifi:
-`WL_FRAME_TO_AIR` (an Ethernet frame for the iPhone), `WL_BEACONS` (seconds without beacons; 0 = on).
+`WL_FRAME_TO_AIR` (an Ethernet frame for the iPhone), `WL_BEACONS` (seconds without beacons; 0 = on), `WL_SESSION`
+(also from Android Auto; 1 = the phone's session runs, until the socket closes; 0 = the phone is not ticked).
+
+The access point has one station. While its session runs no other one gets on, and for 15 s after it connected or its
+session ended (`ap_keep`); then one that asks takes its place. Without a tick its place is free at once.
 
 ## The radio
 
@@ -306,8 +313,8 @@ In `/fs/ram3/nbt-aa-native/`. With persistent logging on (System > Developer Opt
   lines are rtw88's own messages.
 - `iapgate.log` (nbt_iapgate): `in front of /dev/IAP1: passing it to nbt_carplay only`, then one line per open
   (`passed on` / `refused`, the process and pid).
-- `btlink.log` (nbt_btlink): `AA_BT_REGISTERED service=AAW: yes; the iPhone's iAP: ours` (both services with the car's
-  Bluetooth), `IAP_BT_DEVICES` (how many phones are connected and ticked), `IAP_BT_CONNECTED` / `IAP_BT_NOT_CONNECTED`
+- `btlink.log` (nbt_btlink): `AA_BT_REGISTERED service=AAW: yes; the iPhone's iAP: not yet (passive)`, then
+  `IAP_BT_REGISTERED active: ours` once wireless starts (the two services with the car's Bluetooth), `IAP_BT_DEVICES` (how many phones are connected and ticked), `IAP_BT_CONNECTED` / `IAP_BT_NOT_CONNECTED`
   (with the stack's error), `AA_BT_SERVICE_REQUEST` / `AA_BT_CONNECTED` (an Android phone). No names, no addresses.
 - `carplay-N.log` (nbt_carplay): `wifi-link:` (the socket, the access point, the iPhone on our Wi-Fi, its DHCP
   address), `mdns:` / `invite:`, `bt:` (`/dev/IAP1`), `iap2-bt:`, `airplay:` as in board mode.
@@ -333,7 +340,7 @@ Commands (`%CAR%` from [WORKFLOW.md](WORKFLOW.md#ssh-shortcut); the head unit ha
 
 On a PC (WSL / Linux, gcc; the build lines are in the files' headers):
 
-- `src/wifi/test_wifi_host.c` (103 checks): WPA2 / CCMP against the IEEE 802.11i passphrase and PRF vectors, RFC 3394
+- `src/wifi/test_wifi_host.c` (107 checks): WPA2 / CCMP against the IEEE 802.11i passphrase and PRF vectors, RFC 3394
   key wrap and the IEEE 802.11 CCMP vector; the link records in random pieces; `wifi.conf` parsing and validation;
   DHCP (offer, ack with its options and checksums, a second station, NAK); the access point with a scripted iPhone:
   beacon contents, probe answers, authentication, association, the whole 4-way handshake against a supplicant written
