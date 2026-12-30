@@ -150,18 +150,19 @@ The same model can have different ones, so go by the picture, not by the car. Th
 
 Only for wireless. With a cable, skip this.
 
-### Buy one of these six
+### Buy one of these seven
 
 | Works? | Adapter | USB ID | |
 |:---:|---|:---:|---|
 | ![works](https://img.shields.io/badge/works-2ea44f?style=flat-square) | **TP-Link Archer T3U** | `2357:012d` | Fast |
 | ![works](https://img.shields.io/badge/works-2ea44f?style=flat-square) | **TP-Link Archer T3U Nano** | `2357:012e` | Fast and tiny |
 | ![works](https://img.shields.io/badge/works-2ea44f?style=flat-square) | **Mercusys MA30N** | `2c4e:010a` | Fast and tiny |
+| ![works](https://img.shields.io/badge/works-2ea44f?style=flat-square) | **No-name sticks with an RTL8812BU** | `0bda:b812` | Fast, check the USB ID: they come with other chips too |
 | ![works](https://img.shields.io/badge/works-2ea44f?style=flat-square) | **TP-Link Archer T2U Nano** | `2357:011e` | Slower but enough, tiny, the one most people here use |
 | ![works](https://img.shields.io/badge/works-2ea44f?style=flat-square) | **TP-Link Archer T2U v3** | `2357:011f` | The same chip as the T2U Nano |
 | ![works](https://img.shields.io/badge/works-2ea44f?style=flat-square) | **TP-Link Archer T2U Plus** | `2357:0120` | The same chip as the T2U Nano, with an antenna |
 
-All six do CarPlay and Android Auto. Plug it into the car's USB port and leave it there. No driver to install.
+All seven do CarPlay and Android Auto. Plug it into the car's USB port and leave it there. No driver to install.
 
 ### Don't buy these
 
@@ -174,7 +175,7 @@ All six do CarPlay and Android Auto. Plug it into the car's USB port and leave i
 
 > [!TIP]
 > **Not sure which one you have?** Makers change the chip without changing the name. Plug it into a Windows PC: Device Manager →
-> the adapter → Properties → Details → **Hardware Ids**. It has to show one of the six IDs, for example `USB\VID_2357&PID_012D`.
+> the adapter → Properties → Details → **Hardware Ids**. It has to show one of the seven IDs, for example `USB\VID_2357&PID_012D`.
 
 **No adapter at all?** Then the NBT's own Wi-Fi is used. It needs the car's Wi-Fi antenna, which many cars don't have, and is
 slower. Setting it up, and what to do when it doesn't connect: **[docs/WIRELESS.md](docs/WIRELESS.md)**.
@@ -211,7 +212,7 @@ slower. Setting it up, and what to do when it doesn't connect: **[docs/WIRELESS.
   **Install with SRM (without REMOTE_HMI coding)** in the installer instead ([new too](docs/SRM.md)).
 - **Leave TERMINAL_UI as it is.** It isn't needed, and switching it on turned the iDrive screen black in several cars until the old
   coding was put back.
-- **A good, short USB data cable** for the phone, or [one of the six adapters](#wi-fi-adapters).
+- **A good, short USB data cable** for the phone, or [one of the seven adapters](#wi-fi-adapters).
 - **For the USB stick way:** a stick you can erase (FAT32).
 - **For the network way:** an ENET cable to the OBD port, and **SSH root access** to the NBT. Unlock it once with
   FeatureInstaller and a feature code, with a USB file made by HU Tool, or through the
@@ -225,7 +226,8 @@ slower. Setting it up, and what to do when it doesn't connect: **[docs/WIRELESS.
 3. Click **Write USB update**. If the stick isn't FAT32 the installer asks first, and formatting erases everything on it. The stick
    now holds `UPD12345.BIN`.
 4. In the car, plug it in and open <kbd>MENU</kbd> → **Settings** → **Software update**. iDrive then reports an error, such as
-   "Operation currently not available": that's expected, the files are already on the head unit by then.
+   "Operation currently not available": that's expected, the files are already on the head unit by then. If
+   nothing is installed after the restart, do it the other way round: open that page first, then plug the stick in.
 5. **Take the stick out and restart the head unit.** Lock the car, keep the key away from it and wait until the Start/Stop button
    and the light switch are dark, 10 to 30 minutes to be sure. Then turn the ignition on. With an ENET cable it's quicker: click
    **Reboot head unit** in the installer, that needs no SSH ([all ways to restart it](docs/TROUBLESHOOTING.md#restarting-the-head-unit)).
@@ -271,7 +273,7 @@ the place of BMW's Online Entertainment row). It also opens by itself the first 
 |---|---|
 | <kbd>BACK</kbd>, hold | Goes back to the iDrive screen you came from |
 | <kbd>BACK</kbd>, short press | Back inside the phone |
-| <kbd>MENU</kbd> | iDrive's main menu. The phone keeps running |
+| <kbd>MENU</kbd> | iDrive's main menu (the phone keeps running), or the phone's home screen if you set it so |
 | <kbd>MEDIA</kbd>, <kbd>TEL</kbd>, <kbd>NAV</kbd> | That iDrive screen, or the phone's app if you set it so |
 | <kbd>OPTION</kbd> | The option panel with **Settings** |
 | Controller: turn, tilt, push | Moves around the phone's screen |
@@ -288,7 +290,7 @@ Hold <kbd>BACK</kbd> → press <kbd>OPTION</kbd> → **Settings**. The ones most
 | stop an iPhone on the cable from dropping out | **Connections** → Wired → Limit supplied power for connected device |
 | get music when there is none | **Sound** → Playback method → Legacy (F6), then restart |
 | swipe on the iDrive Touch controller | **Interaction** → Use controller touchpad in CarPlay / Android Auto |
-| open the phone's apps with <kbd>MEDIA</kbd>, <kbd>TEL</kbd>, <kbd>NAV</kbd> | **Interaction** → Forward controller buttons when a session is running |
+| open the phone's apps with <kbd>MEDIA</kbd>, <kbd>TEL</kbd>, <kbd>NAV</kbd>, or its home screen with <kbd>MENU</kbd> | **Interaction** → Forward controller buttons when a session is running |
 | switch the arrows in the cluster and the HUD on or off | **Navigation** → Show directions in cluster / HUD |
 
 [![Every setting explained](https://img.shields.io/badge/Every%20setting%20explained-5b7083?style=for-the-badge)](docs/SETTINGS.md)
