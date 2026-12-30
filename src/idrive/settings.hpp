@@ -72,7 +72,7 @@ enum Flag { kFlagSplit, kFlagBackOff, kFlagPanelAuto, kFlagLarge, kFlagSw, kFlag
             kFlagDebug, kFlagRestoreSource, kFlagAltOverlay, kFlagRounded, kFlagBtOn, kFlagTelCp, kFlagFavFirst,
             kFlagNavPhone, kFlagResumeOff, kFlagVoiceOff, kFlagMediaPhone, kFlagSessionLogs,
             kFlagResumeBack, kFlagPromptsMute, kFlagNavOff, kFlagSpeed, kFlag500mA, kFlagMini, kFlagCarGps,
-            kFlagWebServer, kFlagPushHome, kFlagPanelPage2, kFlagTouchpad, kFlagSshServer, kFlagTouchCursor, kFlagTouchTwo, kFlags };
+            kFlagWebServer, kFlagPushHome, kFlagPanelPage2, kFlagTouchpad, kFlagSshServer, kFlagMenuHome, kFlagTouchCursor, kFlagTouchTwo, kFlags };
 const char* const kFlagFile[kFlags]={"split800","hold-back-off","panel-at-start","decoder.panelsize","decoder.sw",
                                      "decoder.30fps","decoder.showfps","decoder.debuginteraction",
                                      "restore-source-off","decoder.altoverlay","carplay.rounded","maintain-bt-on",
@@ -80,7 +80,7 @@ const char* const kFlagFile[kFlags]={"split800","hold-back-off","panel-at-start"
                                      "voice-off","media-to-phone","session-logs","resume-back",
                                      "prompts-mute","cluster-nav-off","decoder.speedlimit","carplay.500ma",
                                      "mini-screen","car-gps-on","web-server","push-long-home",
-                                     "decoder.panelpage2","touchpad","ssh-server","touch-cursor","touch-two-fingers"};
+                                     "decoder.panelpage2","touchpad","ssh-server","menu-home","touch-cursor","touch-two-fingers"};
 // the files "Reset values" removes besides kFlagFile: settings of older versions that nothing reads any more. Since
 // 2026-12-21 (owner: devices are chosen one by one, the cluster's options are automatic) also gate-on ("Connect
 // automatically"), wifi.off, wifi-onboard.on, bmw-to-fav8 (now bmw-app), hud-lanes, hud.on, hud-modern-3d,
@@ -138,6 +138,7 @@ struct Forward { Flag flag; const char* title; const char* about; };
 const Forward kForwards[]={{kFlagMediaPhone,"MEDIA button","Opens current music app"},
                            {kFlagTelCp,"TEL button","Opens the phone's dialer app"},
                            {kFlagNavPhone,"NAV button","Opens current navigation app"},
+                           {kFlagMenuHome,"MENU button","Opens home screen in CarPlay / Android Auto"},
                            {kFlagPushHome,"Controller long press","Opens home screen in CarPlay / Android Auto"}};
 const int kForwardCount=sizeof(kForwards)/sizeof(kForwards[0]);
 const unsigned kForwardList=4170, kForwardListModel=4171, kForwardListAction=4172;
@@ -145,7 +146,7 @@ const unsigned kForwardList=4170, kForwardListModel=4171, kForwardListAction=417
 // telephone is always kept (the CarPlay-only call mode only), "Show speed limit" while the directions are off, Dead
 // reckoning without the car's GPS, the touchpad's sensitivity and its two fingers without its cursor
 struct Greyed { unsigned checkbox; Flag flag; bool set; };
-const Greyed kGreyed[]={{845,kFlagBtOn,true},{4403,kFlagNavOff,true},{3100,kFlagCarGps,false},{3404,kFlagTouchCursor,false},{3408,kFlagTouchCursor,false}};
+const Greyed kGreyed[]={{845,kFlagBtOn,true},{4403,kFlagNavOff,true},{3100,kFlagCarGps,false},{4410,kFlagPromptsMute,true},{3404,kFlagTouchCursor,false},{3408,kFlagTouchCursor,false}};
 const int kGreyedCount=sizeof(kGreyed)/sizeof(kGreyed[0]);
 // The rows with a value (owner 2026-12-21): a row shows its name and, in a box at the right, what is chosen ("Layout
 // [Full screen]"); its push opens a page with a list of the options, each a row of two lines (its name, and under it
@@ -237,6 +238,14 @@ const Choice kGain={"audio-gain","Audio gain",17,8,0,0,false,kGainValues,0,0,0};
 const unsigned kGainAction=931, kGainChangeAction=1111, kGainModel=933, kGainTextModel=932, kGainText=175;
 const int kGainMin=-24, kGainStep=3;
 const char* const kGainLive="/fs/ram3/nbt-aa-gain";
+// "Music volume during navigation" (Navigation): a gauge (component 4410) as Audio gain's: the music's level while a
+// prompt is mixed over it, in percent (nav-volume in the package, none for 25; read once a second by cp_audio /
+// aa_media_out). Text model 4414 ("Music in navigation: 25%", texts 320 .. 340). No live file: only the text follows the
+// turning. Greyed out while "Mute audio when announcing navigation" is ticked (no mixing then).
+const char* const kDuckValues[]={"0","5","10","15","20","25","30","35","40","45","50","55","60","65","70","75","80","85","90","95","100"};
+const Choice kDuck={"nav-volume","Music volume during navigation",21,5,0,0,false,kDuckValues,0,0,0};
+const unsigned kDuckGauge=4410, kDuckAction=4411, kDuckChangeAction=4412, kDuckModel=4413, kDuckTextModel=4414, kDuckText=320;
+const int kDuckMin=0, kDuckStep=5;
 // "Android Auto DPI" (Developer Options, user 2026-12-08; named so it is clear what it does): a gauge (component 1104) as
 // Audio gain's, for Android Auto's DPI (the size of the phone's interface). Android Auto only (user 2026-12-08):
 // CarPlay takes no DPI, only the screen's physical size, and ChairPlay found on iOS 18.6 that 100 or 400 mm wide draw
@@ -253,11 +262,11 @@ const int kDpiMin=100, kDpiStep=10;
 const char* const kDpiBoot="/fs/ram3/nbt-aa-dpi-boot";
 const char* const kReconnectFile="/fs/ram3/nbt-aa-reconnect";   // native_service: end the session, connect again
 // "Touchpad sensitivity" (Interaction, user 2026-12-30): a gauge (component 3404) as the DPI's, only with "Touchpad moves a
-// cursor". raGaugeModel 3407: 0 .. 100 %, increment 10; raAction 3405; text model 3406 (texts 310 .. 320). The package file
+// cursor". raGaugeModel 3407: 0 .. 100 %, increment 10; raAction 3405; text model 3406 (texts 341 .. 351). The package file
 // touch-sensitivity, none for 50; nbt_knob reads it each time the picture is shown (PadCursor::speedOf)
 const char* const kPadValues[]={"0","10","20","30","40","50","60","70","80","90","100"};
 const Choice kPad={"touch-sensitivity","Touchpad sensitivity",11,5,0,0,false,kPadValues,0,0,0};
-const unsigned kPadAction=3405, kPadModel=3407, kPadTextModel=3406, kPadText=310;
+const unsigned kPadAction=3405, kPadModel=3407, kPadTextModel=3406, kPadText=341;
 const int kPadMin=0, kPadStep=10;
 // a gauge's value to its step: clamped to the gauge, then the nearest step
 static inline int gaugeStep(int v,int min,int step,int n) {
@@ -374,6 +383,7 @@ static inline bool resetAll() {
     pkgPath(kGain.file,path,sizeof(path));unlink(path);
     ramFile(kGainLive,false);
     pkgPath(kPad.file,path,sizeof(path));unlink(path);
+    pkgPath(kDuck.file,path,sizeof(path));unlink(path);
     const Choice dpi=dpiChoice();
     const int before=choiceGet(dpi);
     pkgPath(kDpi.file,path,sizeof(path));unlink(path);
