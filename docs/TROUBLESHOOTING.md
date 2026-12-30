@@ -11,6 +11,7 @@
 - [Retrofitted 6WB: no arrows](#retrofitted-6wb-no-arrows)
 - [ConnectedDrive stopped working](#connecteddrive-stopped-working)
 - [Installer messages](#installer-messages)
+- [Your antivirus says the installer is a trojan](#your-antivirus-says-the-installer-is-a-trojan)
 
 Not in here, or it didn't help? [Report it with the logs](../README.md#reporting-problems).
 
@@ -33,25 +34,28 @@ device** in Connections > Wired. On one 2016 F10 it took both that and a USB hub
 
 **No music, but calls and navigation voice work.**
 
-Set Sound > **Playback method** to **Legacy (F6)** and restart the head
-unit. Software NBT\_B13185A and NBT\_B13322A needs it, and one X3 F25. If it stays silent, your car refuses both ways.
-That's every NBT with 2012 software so far and one X5 F15 of 2014, and it's [being worked on](https://github.com/valinet/nbt-aacp/discussions/238).
+- **NBT software of 2012** (`NBT_A12…`, `C12…`, `D12…`): no setting helps, the source for it came with BMW's software of 2013.
+  [Update the NBT's software](COMPATIBILITY.md#nbt-software-of-2012).
+- **NBT software of 2013:** set Sound > **Playback method** to **Legacy (F6)** and restart the head unit. NBT\_B13185A and NBT\_B13322A need it
+  on v2026.12.25.154 and older, and one X3 F25 did. Builds from v2026.12.27.174 on play on Automatic.
+- **Newer than that and still silent?** So far that's one X5 F15 of 2014. [Report it with the logs](../README.md#reporting-problems).
 
 ## The controller does nothing (NBT of 2012)
 
 **The iDrive controller does nothing in CarPlay, on NBT software of 2012.**
 
-These units speak an older version of the car's
-network. One line in the slot's `boot.sh` fixes it, again after every update:
-[how the owners did it](https://github.com/JayJay3071/nbt-android-auto/issues/203).
+These units speak an older version of the car's network. The
+[pre-releases](https://github.com/valinet/nbt-aacp/releases) after v2026.12.25.154 speak it too, there is nothing to set. On older builds it was one line in
+the slot's `boot.sh`: [how the owners did it](https://github.com/JayJay3071/nbt-android-auto/issues/203).
+Music needs [newer NBT software](COMPATIBILITY.md#nbt-software-of-2012) either way.
 
 ## It isn't there at all
 
 **There's no CarPlay / Android Auto in Multimedia, and holding <kbd>BACK</kbd> does nothing.**
 
 It isn't running at all:
-- REMOTE_HMI and TERMINAL_UI have to be active in the HU_NBT coding, or install again with **Install with SRM** ticked. Some
-  units only showed it after 6NR was added to the vehicle order.
+- REMOTE_HMI has to be active in the HU_NBT coding, or install again with **Install with SRM** ticked. TERMINAL_UI isn't needed:
+  leave it, switching it on can turn the screen black. Some units only showed CarPlay after 6NR was added to the vehicle order.
 - [Restart the head unit](#restarting-the-head-unit) after installing, and don't cut the 2-minute check short.
 - Installed with a USB stick? The error iDrive shows at the end is normal: the update goes in at the next real restart.
 - It stopped after a crash or a coding change? Run **Install / Update** again.
@@ -61,8 +65,7 @@ It isn't running at all:
 **A new version only goes in when the head unit really restarts.** Ignition off and on again isn't enough: it stays awake for a few
 minutes. Any one of these does it, but not while the box on the screen is counting down its 2 minutes:
 
-- **With the installer and an ENET cable**, no SSH or password needed. Ignition on, set **Method** to **SSH (head unit)**, leave the
-  password empty and click **Reboot head unit**. The log then says `the head unit accepted the reset`. If it says
+- **With the installer and an ENET cable**, no SSH or password needed. Ignition on and click **Reboot head unit**. The log then says `the head unit accepted the reset`. If it says
   `No gateway found`, check the cable and the ignition, and let the installer through the Windows firewall.
 - **Let the car go to sleep.** Lock it, keep the key well away and wait until the Start/Stop button and the light switch are dark.
   Often that takes 3 to 10 minutes, give it 30 to be sure, or leave it overnight. Then turn the ignition on.
@@ -146,3 +149,23 @@ running and the half-copied one is never started. Fix what the table says and cl
 
 If the same error keeps coming back, click **Save diagnostic logs** and attach the zip to a
 [bug report](https://github.com/valinet/nbt-aacp/discussions/new?category=bug-reports).
+
+## Your antivirus says the installer is a trojan
+
+Microsoft Defender and Bitdefender remove the Windows installer, with names like `Trojan:Win32/Wacatac.B!ml`,
+`Trojan:Script/Wacatac.H!ml` or `Gen:Variant.Yogi`. We take it for a false alarm. `!ml`, `Gen` and `Heur` stand for a guess from how a
+file looks, not for a virus somebody found, and ours looks suspicious: it isn't signed and it carries all the programs for the car.
+
+It didn't come in with a new version either. The first report is from 22 December 2026, and older releases that used to be fine are
+blocked now too. The one from 12 December sat on a PC with Bitdefender for over two weeks. Downloaded again on 29 December,
+it was blocked at once. On that day Bitdefender blocked 22 of our 34 `.exe` releases, every one since 11 December and one before.
+
+No antivirus company has confirmed the false alarm so far, so here is what you can do and check yourself:
+
+- **Leave your antivirus on** and use the [Python version](../installer/README.md#without-the-app-windows-macos-linux): the same installer
+  as plain text you can read. We have no report of that one being removed.
+- **Check your download.** `Get-FileHash <file>` in PowerShell has to show the same SHA-256 as `SHA256SUMS.txt` of that release. Then it's the file GitHub
+  built from the code in this repository, each release links its build with the full log.
+- **Since 2026.12.29.203** the Windows installer is a normal folder in a zip, no longer one `.exe` that unpacks itself. Bitdefender leaves it
+  alone, Defender still removed it on one PC. If yours does too, tell us the name and what Protection history lists under "Affected items"
+  in [discussion 391](https://github.com/valinet/nbt-aacp/discussions/391).
