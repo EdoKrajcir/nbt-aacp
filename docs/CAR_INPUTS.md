@@ -558,6 +558,11 @@ Turning did not zoom but tapped: its two fingers began 80 px apart, too close fo
 ```
 %CAR% "grep -e Pad -e Cursor /fs/ram3/nbt-aa-native/knob.log | tail -200; grep -h -e 'touch pad' -e 'touch ->' /fs/ram3/nbt-aa-native/*.log | tail -60"
 ```
+Two fingers, two ways to compare (2026-12-30, host only): a pinch taken for a scroll stayed one until both fingers were off (in
+a simulation up to 42 % of the pinches), now it changes to the zoom as soon as the distance says so; the map still moves by about
+110 px before that. The other way, file `touch-two-fingers` (Settings > Interaction > "Two fingers: let the app decide"): the
+phone gets two fingers all the time, their middle by the one place the pad tells of, their distance by its percent.
+
 Settings > Interaction > "Touchpad sensitivity" (file `touch-sensitivity`): 0 % half as far, 50 % as before, 100 % twice; read when
 the picture is shown again.
 For tests the file `touch-cursor` in the package folder may hold `speed=150` (percent, instead of that) and

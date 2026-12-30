@@ -15,7 +15,8 @@
 //   that comes at once and  finger is lifted; the tap itself is not sent then
 //   moves
 //   two fingers             the cursor stays. Together / apart: zoom; both the same way, whichever: one finger dragged at the
-//                           cursor. Which of the two is settled once in a touch
+//                           cursor. Taken for the second, it still turns into the first once their distance says so.
+//                           "both" (Settings, for a trial): nothing is settled here, stepBoth()
 //   turn, tilt, BACK        the cursor goes, the key does what it always does; never a finger on the screen
 // C44 has the place of one finger only. How many there are is in C43, the controller's own gesture recognition (as recorded
 // in an F10 by bralex3399, nbt-aacp discussion 207), 11 bytes: type (1 tap, 3 drag, 5 / 6 pinch over / up to 100 %), X, Y,
@@ -47,12 +48,14 @@ public:
     enum Surface { kScreen = 3, kPad = 7 };    // InputEventIndication's fields
     enum Action { kDown = 0, kUp = 1, kMove = 2, kDown2 = 5, kUp2 = 6 };
 
-    PadCursor() : speed_(100), focus_(false), barRight_(false), bar_(kBar) { clear(); }
+    PadCursor() : speed_(100), focus_(false), barRight_(false), both_(false), bar_(kBar) { clear(); }
 
     // speed in percent; focus: see above; barRight: Android Auto's bar is on the right (right-hand drive)
     // bar: how wide it is, or CarPlay's
-    void setup(int speed, bool focus, bool barRight, int bar = kBar) {
+    // both: two fingers are two fingers on the phone, the app makes of them what it likes
+    void setup(int speed, bool focus, bool barRight, int bar = kBar, bool both = false) {
         bar_ = bar;
+        both_ = both;
         speed_ = speed < 20 ? 20 : speed > 500 ? 500 : speed;
         focus_ = focus;
         barRight_ = barRight;
@@ -60,7 +63,7 @@ public:
     // "Touchpad sensitivity" in Settings, 0 .. 100 %: half as far at 0, as it was at 50, twice as far at 100
     static int speedOf(int percent) { return (int)(100 * pow(2.0, (clamp(percent, 0, 100) - 50) / 50) + 0.5); }
     bool visible() const { return visible_; }
-    bool pressed() const { return push_ || pan_ || pinch_; }
+    bool pressed() const { return push_ || pan_ || pinch_ || pair_; }
     // while it holds something: where the phone has the finger
     int x() const { return (int)((push_ && !tapUntil_ ? sx_ : cx_) + 0.5); }
     int y() const { return (int)((push_ && !tapUntil_ ? sy_ : cy_) + 0.5); }
@@ -107,11 +110,26 @@ public:
             base_ = d[5] == 1 || !d[7] ? 100 : d[7];
             scale_ = 100;
             mode_ = push_ || ms - knob_ < kAfterKnobMs || ms < quiet_ || ms - grabEnd_ < kApartMs ? kNothing : kOpen;   // the hand on the knob
+            if (both_) {
+                endPan(out);
+                if (mode_ == kOpen) mode_ = kBoth;
+            }
         }
         if (d[0] != 5 && d[0] != 6) return;
         scale_ = (d[7] ? d[7] : 1) * 100 / base_;
         if (ms > twoAt_ + 40) ++told_;         // each comes twice
-        if (mode_ == kOpen && (scale_ >= kApart || scale_ <= kTogether)) {
+        if (mode_ == kBoth) {
+            // a slide changes their distance by some percent too: those do nothing
+            const double s = scale_ / 100.0, r = pow(s > idle() ? s / idle() : s < 1 / idle() ? s * idle() : 1, 1.62);    // as much as the other way zooms, less what counts for nothing
+            if (r == ratio_) return;
+            ratio_ = r;
+            moved_ = ms;
+            zoomGlide_ = ms + kGlideMs;
+            stepBoth(ms, out);
+            return;
+        }
+        // out of a slide too: one finger that stays and one that goes away from it look like one at first (discussion 207)
+        if ((mode_ == kOpen || mode_ == kSlide) && (scale_ >= kApart || scale_ <= kTogether)) {
             mode_ = kZoom;
             if (!visible_) show();
             endPan(out);
@@ -190,7 +208,7 @@ public:
         }
         if (down_ && ms - last_ >= (grab_ == kHeld ? (int)kGrabSilenceMs : tap_ ? (int)kTapSilenceMs : (int)kSilenceMs)) lift(ms, out);
         if (two_ && ms - (last_ > gestAt_ ? last_ : gestAt_) >= kTwoSilenceMs) endTwo();   // its end was lost
-        if (visible_ && !push_ && !pinch_ && ms - moved_ >= kHideMs) hide(out);
+        if (visible_ && !push_ && !pinch_ && !pair_ && ms - moved_ >= kHideMs) hide(out);
     }
 
     // the cursor gone, everything it holds down let go
@@ -262,11 +280,17 @@ private:
            kPinchLeast = 37,          // each of the zoom's two; 22 px of it up or down
            kJump = 900,               // more in 40 ms is the other finger's place
            kLateSecond = 400, kTwoSilenceMs = 800 };
-    enum Mode { kNothing, kOpen, kZoom, kSlide };   // two fingers: ignored, not settled, settled
+    // two fingers that slide: so far from its start their distance is no zoom; so much more zoom is worth another pair
+    static double idle() { return 1.10; }
+    static double most() { return 1.15; }
+    enum { kBothFrom = 30, kMiddle = 150, kPairUp = 24 };   // stepBoth(): it begins; half their distance when no zoom has begun;
+                                                            // up or down at least, or a list has a click
+    enum Mode { kNothing, kOpen, kZoom, kSlide, kBoth };   // two fingers: ignored, not settled, settled; not to be settled
     enum Grab { kNoGrab, kArmed, kHeld };           // the finger after a tap: there, dragging
 
     void clear() {
-        visible_ = down_ = moving_ = push_ = tap_ = pinch_ = again_ = padDown_ = false;
+        visible_ = down_ = moving_ = push_ = tap_ = pinch_ = again_ = padDown_ = pair_ = pairFull_ = pairMade_ = false;
+        pairY_ = pairUp_ = 0;
         two_ = spent_ = false;
         mode_ = kNothing; scale_ = 100; had_ = ratio_ = 1; gestAt_ = -kApartMs;
         pan_ = wrap_ = panEnd_ = letGo_ = panEdge_ = false; sideX_ = sideY_ = 0; now_ = panStill_ = sideEnd_ = 0; fx_ = fy_ = ox_ = oy_ = gx_ = gy_ = ux_ = uy_ = sx_ = sy_ = 0; grab_ = kNoGrab; grabEnd_ = -kApartMs;
@@ -379,6 +403,15 @@ private:
         lx_ = x; ly_ = y;
         last_ = ms;
         if (anew || spent_) return;
+        if (mode_ == kBoth) {
+            if (abs(dx) < kNoise && abs(dy) < kNoise) return;
+            const double b = panGain(sqrt((double)dx * dx + (double)dy * dy) * 40 / dt);
+            ox_ += dx * b; oy_ += dy * b;
+            moved_ = ms;
+            glide_ = ms + kGlideMs;
+            stepBoth(ms, out);
+            return;
+        }
         if (slide(ms, out)) return;
         if (mode_ != kSlide || push_ || pinch_ || (abs(dx) < kNoise && abs(dy) < kNoise)) return;
         moved_ = ms;
@@ -420,6 +453,7 @@ private:
     // edge it came down on Waze's buttons and the map stood still (car 2026-12-30). It is still for a moment before it is
     // lifted: let go while it moves, a list runs on for more than a screen (the app menu, the same day)
     void stepPan(long long ms, std::string& out) {
+        if (both_) { stepBoth(ms, out); return; }
         const double n = sqrt(ox_ * ox_ + oy_ * oy_);
         const bool wide = fabs(ox_) > fabs(oy_);
         bool first = false;
@@ -467,6 +501,129 @@ private:
         if (panEdge_) { panUp(out); wrap_ = true; }
         else if (panEnd_ && ms >= glide_ && n < 0.5) endPan(out);
     }
+    // "both": two fingers on the phone, on a slant as the zoom's. Their middle goes the way of the one place the pad tells of,
+    // their distance is the pad's percent, both at any time. Down as the first of it is more than nothing; at an edge, or
+    // with no more room for the zoom, up and down again as stepPan's one finger; aside at first and still at the end as that
+    void stepBoth(long long ms, std::string& out) {
+        const double n = sqrt(ox_ * ox_ + oy_ * oy_), left = ratio_ / had_;
+        const bool wide = fabs(ox_) > fabs(oy_);
+        bool first = false;
+        if (!pair_) {
+            if (n < (wrap_ ? (int)kPanAgain : (int)kBothFrom) && left < most() && left > 1 / most()) { if (panEnd_) endPan(out); return; }
+            if (!visible_) show();
+            from_ = half_ = left > 1.04 ? (double)kNear : left < 1 / 1.04 ? (double)kFar : (double)kMiddle;
+            ux_ = n >= 1 ? ox_ / n : 0; uy_ = n >= 1 ? oy_ / n : 0;
+            startAt(fx_, cx_, n >= 1 && wide ? ox_ : 0, lowX(), highX(), kPanInX);
+            startAt(fy_, cy_, n >= 1 && !wide ? oy_ : 0, lowY(), highY(), kPanInY);
+            gx_ = fx_; gy_ = fy_;
+            const bool zooms = from_ != kMiddle;            // a finger's way of the zoom and of the slide may cancel out: aside both ways
+            sideX_ = wide && !zooms ? 0 : fx_ < kW / 2 ? kPanSide : -kPanSide;
+            sideY_ = !wide && !zooms ? 0 : fy_ < kH / 2 ? kPanSide : -kPanSide;
+            sideEnd_ = ms + kGlideMs + kStepMs;
+            pair_ = first = true;
+            panEdge_ = pairFull_ = pairMade_ = false;
+            pairY_ = -1; pairUp_ = 0;
+            if (wrap_) glide_ = zoomGlide_ = ms + kGlideMs;
+            const double sx = sideX_, sy = sideY_;
+            sideX_ = sideY_ = 0;
+            pairLine(out, kDown, 0, 1);
+            pairLine(out, kDown2, 1, 2);
+            sideX_ = sx; sideY_ = sy;
+        }
+        const int x0 = panX(), y0 = panY(), h0 = (int)(half_ * 4);
+        if (!first && (sideX_ || sideY_)) {
+            const double p = part(sideEnd_, ms);
+            sideX_ = p == 1 ? 0 : sideX_ * (1 - p);
+            sideY_ = p == 1 ? 0 : sideY_ * (1 - p);
+        }
+        if (!panEdge_ && !pairFull_ && !pairMade_) {
+            const double d = from_ * left - from_, w = from_ + d + clamp(d, -kSlop, kSlop);
+            goal_ = clamp(w, kNear, kFar);
+            const double z = part(zoomGlide_, ms);
+            half_ = z == 1 ? goal_ : half_ + (goal_ - half_) * z;
+            pairFull_ = half_ == goal_ && (w > kFar * most() || w < kNear / most());
+            double p = part(glide_, ms);
+            if (first && n >= kBothFrom && p * n < kPanJump) p = clamp(kPanJump / n, 0, 1);
+            const double mx = ox_ * p, my = oy_ * p;
+            const double tx = clamp(fx_ + mx, lowX(), highX()), ty = clamp(fy_ + my, lowY(), highY());
+            panEdge_ = n >= 0.5 && (wide ? tx != fx_ + mx : ty != fy_ + my);
+            // what the edge kept back is still to go, the other way's is not
+            ox_ = panEdge_ && wide ? ox_ - (tx - fx_) : ox_ - mx;
+            oy_ = panEdge_ && !wide ? oy_ - (ty - fy_) : oy_ - my;
+            fx_ = tx; fy_ = ty;
+        }
+        if (first || panX() != x0 || panY() != y0 || (int)(half_ * 4) != h0) {
+            pairLine(out, kMove, 0, 2);
+            panStill_ = now_;
+            return;
+        }
+        const bool end = panEnd_ && ms >= glide_ && ms >= zoomGlide_;
+        if ((panEdge_ || pairFull_ || end) && !sideX_ && !sideY_) {    // and still for a moment after that
+            if (pairLeast()) {
+                pairLine(out, kMove, 0, 2);
+                panStill_ = now_;
+                return;
+            }
+            if (pairUp_ < kPairUp) {           // the slide and the zoom undid each other: aside and back, once
+                sideY_ = pairAside();
+                pairUp_ = kPairUp;
+                sideEnd_ = ms + kGlideMs;
+                pairLine(out, kMove, 0, 2);
+                panStill_ = now_;
+                return;
+            }
+        }
+        if (sideX_ || sideY_ || ms - panStill_ < kPanHoldMs) return;
+        if (panEdge_ || pairFull_) {
+            const double d = half_ - from_, far = fabs(d) <= 2 * kSlop ? d / 2 : d > 0 ? d - kSlop : d + kSlop;
+            had_ *= (from_ + far) / from_;
+            pairUp(out);
+            wrap_ = true;
+        }
+        else if (end) endPan(out);
+    }
+    double lowX() const { return left() + half_ * 0.8; }
+    double highX() const { return right() - half_ * 0.8; }
+    double lowY() const { return kTop + half_ * 0.6; }
+    double highY() const { return kH - kTop - half_ * 0.6; }
+    // where their middle comes down: by the cursor, both fingers off the edges, with room the way it goes
+    static void startAt(double& v, double at, double way, double lo, double hi, double in) {
+        const double a = lo + in < hi - in ? lo + in : (lo + hi) / 2, b = lo + in < hi - in ? hi - in : a;
+        v = way > 0 ? clamp(at, a, clamp(hi - kPanRoom, a, b)) : way < 0 ? clamp(at, clamp(lo + kPanRoom, a, b), b) : clamp(at, a, b);
+    }
+    void pairLine(std::string& out, int action, int index, int n) {
+        px_ = clamp(panX(), half_ * 0.8 + 1, kW - 2 - half_ * 0.8);    // aside may be off the picture
+        py_ = clamp(panY(), half_ * 0.6 + 1, kH - 2 - half_ * 0.6);
+        const int first = (int)(py_ + half_ * 0.6);     // the first finger's way up or down, the most of it: a list's click
+        if (pairY_ < 0) pairY_ = first;
+        if (abs(first - pairY_) > pairUp_) pairUp_ = abs(first - pairY_);
+        pinchLine(out, action, index, n);
+    }
+    bool pairLeast() {                         // a short way is a click, see above
+        if (pairMade_) return false;
+        const double gone = sqrt((fx_ - gx_) * (fx_ - gx_) + (fy_ - gy_) * (fy_ - gy_)), d = half_ - from_;
+        if (gone >= kPanLeast - 1 || fabs(d) >= kPinchLeast) return false;
+        if (fabs(d) >= 4 || (!ux_ && !uy_)) half_ = from_ + ((d > 0 && from_ < kFar) || from_ == kNear ? kPinchLeast : -kPinchLeast);
+        else {
+            fx_ = clamp(gx_ + ux_ * kPanLeast, lowX(), highX()); fy_ = clamp(gy_ + uy_ * kPanLeast, lowY(), highY());
+            if (sqrt((fx_ - gx_) * (fx_ - gx_) + (fy_ - gy_) * (fy_ - gy_)) <= gone) return false;    // at the edge
+        }
+        return pairMade_ = true;
+    }
+    double pairAside() const { return fy_ + half_ * 0.6 >= pairY_ ? kPanSide : -kPanSide; }   // further from where it came down
+    void pairUp(std::string& out) {
+        if (!pair_) return;
+        pair_ = false;
+        if (pairLeast()) pairLine(out, kMove, 0, 2);
+        if (pairUp_ < kPairUp) {
+            sideX_ = 0; sideY_ = pairAside();
+            pairLine(out, kMove, 0, 2);
+            sideY_ = 0;
+            pairLine(out, kMove, 0, 2);
+        }
+        pairLine(out, kUp2, 1, 2);
+        pairLine(out, kUp, 0, 1);
+    }
     int panX() const { return (int)(fx_ + sideX_ + 0.5); }
     int panY() const { return (int)(fy_ + sideY_ + 0.5); }
     bool panLeast() {
@@ -483,6 +640,11 @@ private:
     }
     void endPan(std::string& out) {
         panUp(out);
+        if (both_) {
+            pairUp(out);
+            had_ = ratio_ = 1;
+            wrap_ = false;
+        }
         ox_ = oy_ = 0;
         panEnd_ = false;
     }
@@ -512,7 +674,7 @@ private:
         two_ = false;
         mode_ = kNothing;
         spent_ = down_;                        // a finger left on the pad moves nothing until it is lifted
-        panEnd_ = pan_ || ox_ || oy_;          // the last of the way first, then lifted: tick()
+        panEnd_ = pan_ || pair_ || ox_ || oy_ || (both_ && ratio_ != had_);  // the last of the way first, then lifted: tick()
         if (!panEnd_) wrap_ = false;
     }
     void lift(long long ms, std::string& out) {
@@ -597,7 +759,7 @@ private:
         if (ms - pinchStill_ < kPinchHoldMs) return;       // still for a moment first: no fling
         const double did = had_ * (half_ > from_ ? (half_ - kSlop) / from_ : half_ < from_ ? (half_ + kSlop) / from_ : 1);
         const double more = ratio_ / did;
-        const bool full = (more > 1.25 && half_ == kFar) || (more < 1 / 1.25 && half_ == kNear);
+        const bool full = (more > most() && half_ == kFar) || (more < 1 / most() && half_ == kNear);
         if (!full && two_ && mode_ == kZoom) return;       // the fingers are still there, they may go on
         endPinch(out);
         had_ = did;
@@ -629,7 +791,7 @@ private:
     }
 
     int speed_;
-    bool focus_, barRight_;
+    bool focus_, barRight_, both_;
     int bar_;
     bool visible_, down_, moving_, push_, tap_, pinch_, again_, padDown_;   // tap_: the touch may still be a tap
     bool two_, spent_;       // two fingers on the pad; one is left of them
@@ -645,6 +807,8 @@ private:
     long long now_, panStill_, sideEnd_;   // since when it is still; back on its way then
     bool panEnd_, letGo_;    // both off the pad, the last of the way is still to go
     double fx_, fy_, ox_, oy_, gx_, gy_, ux_, uy_;   // where it is, the way to go, where it came down and which way
+    bool pair_, pairFull_, pairMade_;   // stepBoth(): both are down; no room for more zoom; moved on as it was too little
+    int pairY_, pairUp_;
     double sx_, sy_;         // the held finger as the phone has it
     Grab grab_;
     long long grabEnd_;
