@@ -6,7 +6,7 @@ Upstream: https://github.com/Sq00ky/Supra-iDrive6-Android-Auto commit 41975f2 (P
 Applied last, and made against the result of the others.
 
 diff --git a/milestone-7/src/aa_session.cpp b/milestone-7/src/aa_session.cpp
-index 82cb45d..ad81ab8 100644
+index ee6ee8b..ffc5497 100644
 --- a/milestone-7/src/aa_session.cpp
 +++ b/milestone-7/src/aa_session.cpp
 @@ -77,6 +77,7 @@ AASession::AASession()

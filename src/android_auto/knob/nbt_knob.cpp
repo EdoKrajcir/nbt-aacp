@@ -1390,8 +1390,8 @@ void onBtUnit(const nbt::most::View& m, void*) {
         char kept[24] = "";
         if (FILE* f = fopen(kBtOwnKept, "r")) { if (!fgets(kept, sizeof(kept), f)) kept[0] = 0; fclose(f); }
         if (strcmp(kept, a)) if (FILE* f = fopen(kBtOwnKept, "w")) { fputs(a, f); fclose(f); }
-        printf("[BT] the car's own Bluetooth address %02X:%02X:%02X:%02X:%02X:%02X (for CarPlay's bluetoothIDs)\n",
-               m.data[0], m.data[1], m.data[2], m.data[3], m.data[4], m.data[5]);
+        printf("[BT] the car's own Bluetooth address ..:%02X:%02X (for CarPlay's bluetoothIDs, Android Auto's calls)\n",
+               m.data[4], m.data[5]);
     }
     if ((m.fkt == 0xC11 || m.fkt == 0xC12) && m.len >= 2 && (m.op == 0xD || m.op == 0x9 || m.op == 0xF)) {
         handle = (unsigned)m.data[0] << 8 | m.data[1];
@@ -1408,6 +1408,14 @@ void onBtUnit(const nbt::most::View& m, void*) {
     printf("[BT] handle %04X (fkt %03X): %s", handle, (unsigned)m.fkt, m.op == 0xD ? "done" : "refused");
     for (size_t i = 2; i < m.len && i < 9; ++i) printf(" %02x", m.data[i]);
     printf("\n");
+}
+
+// "Maintain Bluetooth" ticked: BD_Address is asked for too when Android Auto's calls need it (nbt_native_service.c,
+// calls_address): neither BMW's file (missing on a MINI F56, car 2026-12-28) nor one kept from an earlier start
+bool btOwnForCalls() {
+    const char* calls = getenv("NBT_AA_CALLS");
+    return !(calls && !strcmp(calls, "0")) && access("/var/opt/conn/bdaddr.txt", R_OK) != 0 &&
+           access("/fs/sda1/opt/conn/bdaddr.txt", R_OK) != 0 && access(kBtOwnKept, R_OK) != 0;
 }
 
 // main thread: Get 54/00 fkt 201 (BD_Address) from 204C until it answers, every 10 s, six times at most
@@ -5100,6 +5108,11 @@ int main(int argc, char** argv) {
     }
     unlink(kPromptReady);
     unlink(kSiriMicOk);
+    if (!trace) {   // an earlier nbt_knob's: the car says the parking brake only when it changes, so it may be old
+        unlink("/fs/ram3/nbt-aa-speed");
+        unlink("/fs/ram3/nbt-aa-brake");
+    }
+    const bool ownAddress = g_telMode || btOwnForCalls();   // btOwnIfNeeded
     g_siriPrepro = wheelKey("NBT_SIRI_PREPRO", 1) != 0 && !trace;
     if (g_siriPrepro || g_telMode) {   // Siri's scenario, and the CarPlay-only call mode's AmxHandsfree_NAD
         g_hf.setQuiet(true);
@@ -5225,7 +5238,7 @@ int main(int argc, char** argv) {
         if (!trace && g_btAudio) btEnsureIfNeeded(most);
         if (!trace && g_btAudio) btCdIfNeeded(most);
         if (callLink) callLinkIfNeeded(most);
-        if (!trace && g_btAudio && g_telMode) btOwnIfNeeded(most);
+        if (!trace && g_btAudio && ownAddress) btOwnIfNeeded(most);
         siriMicIfNeeded();
         if (g_telMode) telIfNeeded();
         voiceIfNeeded();

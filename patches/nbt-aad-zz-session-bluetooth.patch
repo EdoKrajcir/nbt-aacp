@@ -1,12 +1,13 @@
 NBT-AAD patch: the answer to the phone's BluetoothPairingRequest on the Bluetooth channel (15), so it connects its
 hands-free link to the car and a call plays there. The channel is declared when NBT_BT_ADDR holds the car's Bluetooth
-address (nbt_native_service.c, from BMW's bdaddr.txt); the address is no longer written to the log.
+address (nbt_native_service.c, from BMW's bdaddr.txt); the address is no longer written to the log, nor the
+phone's, which the pairing request holds.
 From upstream's 3fd39db; 1f15d5f (reading the address from the car) is done in nbt_native_service.c.
 Upstream: https://github.com/Sq00ky/Supra-iDrive6-Android-Auto commit 41975f2 (PolyForm Noncommercial 1.0.0).
 Applied after nbt-aad-zz-sensor-vehicle.patch, and made against its result.
 
 diff --git a/milestone-7/src/aa_session.cpp b/milestone-7/src/aa_session.cpp
-index 72b01d8..74a742e 100644
+index 72b01d8..6c5961e 100644
 --- a/milestone-7/src/aa_session.cpp
 +++ b/milestone-7/src/aa_session.cpp
 @@ -912,7 +912,7 @@ bool AASession::sendServiceDiscoveryResponse() {
@@ -34,6 +35,17 @@ index 72b01d8..74a742e 100644
  bool AASession::sendSensorEvent(uint32_t sensor_type) {
      std::vector<uint8_t> plain;
      plain.push_back(0x80); plain.push_back(0x03);
+@@ -1268,8 +1277,8 @@ void AASession::sessionLoop() {
+                 frame_data = decrypted_chunk;
+             }
+ 
+-            // Dump first bytes in hex
+-            if (logit) {
++            // Dump first bytes in hex (not the Bluetooth channel's: the pairing request holds the phone's address)
++            if (logit && channel != 15) {
+                 printf("            Data: ");
+                 for (size_t i = 0; i < frame_data.size() && i < 16; ++i) {
+                     printf("%02X ", frame_data[i]);
 @@ -1416,6 +1425,10 @@ void AASession::sessionLoop() {
                          }
                      }
